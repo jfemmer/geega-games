@@ -24,7 +24,8 @@ interface Notification {
     | "partner_application"
     | "scan"
     | "inventory"
-    | "photo_request";
+    | "photo_request"
+    | "price_alert";
   tone: "info" | "warning" | "danger" | "success";
   title: string;
   detail: string;
@@ -48,6 +49,7 @@ const NOTIFICATION_ICON: Record<Notification["kind"], Parameters<typeof Icon>[0]
   scan: "scan",
   inventory: "inventory",
   photo_request: "camera",
+  price_alert: "trends",
 };
 
 export function TopBar({

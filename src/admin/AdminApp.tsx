@@ -130,7 +130,7 @@ function AdminDashboard() {
       case "trends":
         return <TrendsPage />;
       case "market-insights":
-        return <MarketInsightsPage />;
+        return <MarketInsightsPage query={query} onNavigate={navigate} />;
       case "sale":
         return <StorewideSalePage />;
       case "yard-sale":

@@ -21,24 +21,44 @@ import type {
   OrderGeographyRow,
   SourcingSignal,
 } from "../types";
+import { PriceAlertsTab } from "./PriceAlertsTab";
 
 const TABS = [
   { key: "sourcing", label: "Sourcing Signals" },
+  { key: "price-alerts", label: "Price Alerts" },
   { key: "geography", label: "Order Geography" },
   { key: "research", label: "Market Research" },
 ];
 
-export function MarketInsightsPage() {
-  const [tab, setTab] = useState<string>("sourcing");
+const isTab = (key: string | null | undefined): key is string => TABS.some((t) => t.key === key);
+
+export function MarketInsightsPage({
+  query,
+  onNavigate,
+}: {
+  /** ?tab= opens a tab (the price alert bell item and push link to tab=price-alerts&scope=…). */
+  query?: URLSearchParams;
+  onNavigate?: (path: string) => void;
+} = {}) {
+  const queryTab = query?.get("tab") ?? null;
+  const [tab, setTab] = useState<string>(isTab(queryTab) ? queryTab : "sourcing");
+
+  // A notification tapped while this page is already open changes ?tab=.
+  const [seenQueryTab, setSeenQueryTab] = useState(queryTab);
+  if (queryTab !== seenQueryTab) {
+    setSeenQueryTab(queryTab);
+    if (isTab(queryTab)) setTab(queryTab);
+  }
 
   return (
     <div className="gg-page">
       <PageHeader
         title="Market Insights"
-        description="What to source next, where your customers actually are, and how that stacks up against candidate markets for a physical store."
+        description="What to source next, which prices are moving, where your customers actually are, and how that stacks up against candidate markets for a physical store."
         actions={<Tabs items={TABS} active={tab} onChange={setTab} ariaLabel="Insights view" />}
       />
       {tab === "sourcing" && <SourcingSignalsTab />}
+      {tab === "price-alerts" && <PriceAlertsTab scope={query?.get("scope")} onNavigate={onNavigate} />}
       {tab === "geography" && <OrderGeographyTab />}
       {tab === "research" && <MarketResearchTab />}
     </div>

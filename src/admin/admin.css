@@ -6140,3 +6140,43 @@ html.gg-tv { font-size: clamp(16px, 1.05vw, 26px); }
 
 .gg-tourney-readyline { display: grid; gap: 2px; flex-basis: 100%; }
 .gg-tourney-side__how { display: block; font-size: 0.72rem; font-weight: 600; color: var(--gg-text-faint); }
+
+/* ------------------------------------------------------------------ *
+ * Market Insights → Price Alerts (src/admin/pages/PriceAlertsTab.tsx)
+ * ------------------------------------------------------------------ */
+.gg-price-alerts { display: grid; gap: 18px; }
+.gg-price-alerts .gg-section__head { flex-wrap: wrap; gap: 10px; }
+.gg-price-alerts__status { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; color: var(--gg-text-soft); }
+.gg-price-alerts__status-text { flex: 1 1 260px; min-width: 0; line-height: 1.5; }
+.gg-price-alerts__rule { margin: 0 0 10px; }
+.gg-price-alerts__note {
+  margin: 0 0 12px; padding: 10px 12px; border-radius: 10px;
+  background: var(--gg-surface-2); border: 1px solid var(--gg-line);
+  color: var(--gg-text-soft); font-size: 0.84rem;
+}
+.gg-price-alert__img { width: 34px; height: 47px; }
+.gg-price-alert__name { color: var(--gg-text); text-decoration: none; overflow-wrap: anywhere; }
+.gg-price-alert__name:hover, .gg-price-alert__name:focus-visible { text-decoration: underline; }
+.gg-price-alert__stock { font-size: 0.78rem; color: var(--gg-text-soft); display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.gg-price-alert__prices { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gg-price-alert__prices .gg-muted { font-size: inherit; }
+.gg-price-alert__change { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gg-price-alert__rise { display: inline-flex; align-items: center; gap: 6px; }
+.gg-price-alert__rise .gg-muted { font-size: 0.76rem; }
+.gg-price-alerts__form { display: grid; gap: 18px; max-width: 640px; }
+.gg-price-alerts__fieldset { border: 1px solid var(--gg-line); border-radius: 12px; padding: 12px 14px 14px; margin: 0; display: grid; gap: 12px; min-width: 0; }
+.gg-price-alerts__fieldset legend { padding: 0 6px; font-weight: 600; color: var(--gg-text); }
+.gg-price-alerts__pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.gg-price-alerts__help { margin: 0; line-height: 1.5; }
+.gg-price-alerts__table .gg-cardcell__set { flex-wrap: wrap; }
+/* Card, price and rise fit a phone (the Inventory button is .gg-col-secondary),
+   so no 640px table scroll hiding the numbers. */
+@media (max-width: 760px) {
+  .gg-price-alerts__table .gg-table { min-width: 0; }
+  .gg-price-alerts__table .gg-table th, .gg-price-alerts__table .gg-table td { padding-left: 8px; padding-right: 8px; }
+}
+@media (max-width: 640px) {
+  .gg-price-alerts__pair { grid-template-columns: 1fr; }
+  .gg-price-alerts .gg-section__head .gg-tabs { width: 100%; }
+  .gg-price-alert__rise { flex-direction: column; align-items: flex-end; gap: 2px; }
+}

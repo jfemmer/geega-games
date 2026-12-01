@@ -4,6 +4,7 @@ import { requireStaff } from "../_lib/adminAuth.js";
 import { getSupabaseAdmin } from "../_lib/supabaseAdmin.js";
 import { referralCategoryLabel } from "../../src/store/lib/referralTypes.js";
 import { isPhotoRequestOverdue } from "../../src/store/lib/photoRequestTypes.js";
+import { formatPriceDate, priceAlertsAdminPath } from "../../src/admin/utils/priceWatch.js";
 
 type NotificationKind =
   | "order"
@@ -13,7 +14,8 @@ type NotificationKind =
   | "partner_application"
   | "scan"
   | "inventory"
-  | "photo_request";
+  | "photo_request"
+  | "price_alert";
 
 type NotificationTone = "info" | "warning" | "danger" | "success";
 
@@ -51,6 +53,9 @@ function safeName(first: string | null, last: string | null): string {
 
 const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
+/** How long a daily price check stays in the bell. */
+const PRICE_ALERT_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
+
 async function buildCandidates(): Promise<NotificationCandidate[]> {
   const admin = getSupabaseAdmin();
 
@@ -63,6 +68,7 @@ async function buildCandidates(): Promise<NotificationCandidate[]> {
     partnerLeadsRes,
     photoRequestsRes,
     partnerApplicationsRes,
+    priceRunRes,
   ] = await Promise.all([
     admin
       .from("orders")
@@ -127,6 +133,14 @@ async function buildCandidates(): Promise<NotificationCandidate[]> {
       .eq("status", "applied")
       .order("created_at", { ascending: false })
       .limit(20),
+    // The latest daily market price check (api/_lib/priceWatch.ts).
+    admin
+      .from("price_watch_runs")
+      .select("id, price_date, baseline_date, finished_at, inventory_alerts, market_alerts, market_alerts_found, settings")
+      .eq("status", "completed")
+      .gte("finished_at", new Date(Date.now() - PRICE_ALERT_WINDOW_MS).toISOString())
+      .order("finished_at", { ascending: false })
+      .limit(1),
   ]);
 
   const firstError =
@@ -143,6 +157,40 @@ async function buildCandidates(): Promise<NotificationCandidate[]> {
   }
 
   const notifications: NotificationCandidate[] = [];
+
+  // Price alerts are extra: if they can't be read, the rest of the bell still works.
+  if (priceRunRes.error) {
+    console.warn("[notifications] price alerts unavailable", priceRunRes.error.message);
+  }
+  const priceRun = priceRunRes.error ? null : (priceRunRes.data?.[0] ?? null);
+  if (priceRun?.finished_at) {
+    const runSettings = (priceRun.settings ?? {}) as { inventoryRisePct?: number; marketRisePct?: number };
+    const since = priceRun.baseline_date ? ` since ${formatPriceDate(priceRun.baseline_date)}` : "";
+    if (priceRun.inventory_alerts > 0) {
+      const n = priceRun.inventory_alerts;
+      notifications.push({
+        key: `price_alert:inventory:${priceRun.price_date}`,
+        kind: "price_alert",
+        tone: "info",
+        title: `${n} of your cards went up${runSettings.inventoryRisePct ? ` ${runSettings.inventoryRisePct}%+` : ""}`,
+        detail: `Market prices${since}. Check whether to reprice.`,
+        at: priceRun.finished_at,
+        href: priceAlertsAdminPath("inventory"),
+      });
+    }
+    if (priceRun.market_alerts > 0) {
+      const n = Math.max(priceRun.market_alerts, priceRun.market_alerts_found);
+      notifications.push({
+        key: `price_alert:market:${priceRun.price_date}`,
+        kind: "price_alert",
+        tone: "info",
+        title: `${n.toLocaleString("en-US")} Magic card${n === 1 ? "" : "s"} went up${runSettings.marketRisePct ? ` ${runSettings.marketRisePct}%+` : ""}`,
+        detail: `Market prices${since}, biggest jumps first.`,
+        at: priceRun.finished_at,
+        href: priceAlertsAdminPath("market"),
+      });
+    }
+  }
 
   for (const order of ordersRes.data ?? []) {
     const displayName = order.ship_recipient || order.email || "Customer";

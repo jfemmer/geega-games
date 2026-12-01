@@ -3372,6 +3372,176 @@ export type Database = {
         }
         Relationships: []
       }
+      price_alerts: {
+        Row: {
+          baseline_cents: number
+          baseline_date: string
+          card_name: string
+          change_pct: number
+          collector_number: string
+          created_at: string
+          current_cents: number
+          finish: string
+          id: string
+          image_url: string | null
+          in_stock_quantity: number
+          listed_max_cents: number | null
+          listed_min_cents: number | null
+          price_date: string
+          rarity: string | null
+          run_id: string
+          scope: string
+          scryfall_id: string
+          set_code: string
+          set_name: string | null
+        }
+        Insert: {
+          baseline_cents: number
+          baseline_date: string
+          card_name: string
+          change_pct: number
+          collector_number: string
+          created_at?: string
+          current_cents: number
+          finish: string
+          id?: string
+          image_url?: string | null
+          in_stock_quantity?: number
+          listed_max_cents?: number | null
+          listed_min_cents?: number | null
+          price_date: string
+          rarity?: string | null
+          run_id: string
+          scope: string
+          scryfall_id: string
+          set_code: string
+          set_name?: string | null
+        }
+        Update: {
+          baseline_cents?: number
+          baseline_date?: string
+          card_name?: string
+          change_pct?: number
+          collector_number?: string
+          created_at?: string
+          current_cents?: number
+          finish?: string
+          id?: string
+          image_url?: string | null
+          in_stock_quantity?: number
+          listed_max_cents?: number | null
+          listed_min_cents?: number | null
+          price_date?: string
+          rarity?: string | null
+          run_id?: string
+          scope?: string
+          scryfall_id?: string
+          set_code?: string
+          set_name?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "price_alerts_run_id_fkey"
+            columns: ["run_id"]
+            isOneToOne: false
+            referencedRelation: "price_watch_runs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      price_watch_runs: {
+        Row: {
+          baseline_date: string | null
+          error: string | null
+          finished_at: string | null
+          id: string
+          inventory_alerts: number
+          lookback_days: number
+          market_alerts: number
+          market_alerts_found: number
+          price_date: string
+          printings_checked: number
+          settings: Json
+          source_updated_at: string
+          started_at: string
+          status: string
+          trigger: string
+        }
+        Insert: {
+          baseline_date?: string | null
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          inventory_alerts?: number
+          lookback_days: number
+          market_alerts?: number
+          market_alerts_found?: number
+          price_date: string
+          printings_checked?: number
+          settings?: Json
+          source_updated_at: string
+          started_at?: string
+          status?: string
+          trigger?: string
+        }
+        Update: {
+          baseline_date?: string | null
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          inventory_alerts?: number
+          lookback_days?: number
+          market_alerts?: number
+          market_alerts_found?: number
+          price_date?: string
+          printings_checked?: number
+          settings?: Json
+          source_updated_at?: string
+          started_at?: string
+          status?: string
+          trigger?: string
+        }
+        Relationships: []
+      }
+      price_watch_settings: {
+        Row: {
+          id: boolean
+          inventory_enabled: boolean
+          inventory_min_price_cents: number
+          inventory_rise_pct: number
+          lookback_days: number
+          market_enabled: boolean
+          market_min_price_cents: number
+          market_rise_pct: number
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          id?: boolean
+          inventory_enabled?: boolean
+          inventory_min_price_cents?: number
+          inventory_rise_pct?: number
+          lookback_days?: number
+          market_enabled?: boolean
+          market_min_price_cents?: number
+          market_rise_pct?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          id?: boolean
+          inventory_enabled?: boolean
+          inventory_min_price_cents?: number
+          inventory_rise_pct?: number
+          lookback_days?: number
+          market_enabled?: boolean
+          market_min_price_cents?: number
+          market_rise_pct?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           announcement_notifications: Json

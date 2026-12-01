@@ -5,7 +5,8 @@
   "outputDirectory": "dist",
   "crons": [
     { "path": "/api/indexnow", "schedule": "17 14 * * *" },
-    { "path": "/api/review-requests/process", "schedule": "41 15 * * *" }
+    { "path": "/api/review-requests/process", "schedule": "41 15 * * *" },
+    { "path": "/api/price-alerts/process", "schedule": "15 14 * * *" }
   ],
   "redirects": [
     { "source": "/((?!api/).*)/", "destination": "/$1", "permanent": true },

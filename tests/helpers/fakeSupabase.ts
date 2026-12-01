@@ -416,6 +416,11 @@ export function createFakeSupabase(state: FakeState) {
           state.files[path] = { data: Buffer.from(data), contentType: opts?.contentType };
           return { data: { path }, error: null };
         },
+        remove: async (paths: string[]) => {
+          const removed = paths.filter((path) => path in state.files);
+          for (const path of removed) delete state.files[path];
+          return { data: removed.map((name) => ({ name })), error: null };
+        },
       }),
     },
   };

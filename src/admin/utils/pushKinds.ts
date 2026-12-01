@@ -24,6 +24,11 @@ export const STAFF_PUSH_KINDS = [
     label: "Trades",
     hint: "Trades sent for review, tracking numbers, final offers answered, and payments.",
   },
+  {
+    value: "price_alert",
+    label: "Price alerts",
+    hint: "Once a day: cards in your inventory, and Magic cards overall, whose market price jumped.",
+  },
 ] as const;
 
 export type StaffPushKind = (typeof STAFF_PUSH_KINDS)[number]["value"];
