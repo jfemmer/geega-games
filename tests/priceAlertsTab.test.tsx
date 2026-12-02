@@ -64,7 +64,7 @@ const response = (overrides: Record<string, unknown> = {}) => ({
   selectedRunId: RUN.id,
   alerts: [
     alert({ scope: "inventory", cardName: "Ragavan, Nimble Pilferer", baselineCents: 5000, currentCents: 5300, changePct: 6, inStockQuantity: 3, listedMinCents: 4800, listedMaxCents: 5200 }),
-    alert({ cardName: "Lightning Bolt", finish: "foil", baselineCents: 300, currentCents: 340, changePct: 13.33 }),
+    alert({ cardName: "Lightning Bolt", finish: "foil", baselineCents: 300, currentCents: 340, changePct: 13.33, inStockQuantity: 4, listedMinCents: 325, listedMaxCents: 325 }),
     alert({ cardName: "Sol Ring", baselineCents: 100, currentCents: 140, changePct: 40 }),
   ],
   ...overrides,
@@ -77,7 +77,10 @@ const renderTab = (scope?: string) =>
     </ToastProvider>,
   );
 
-beforeEach(() => api.adminFetch.mockReset());
+beforeEach(() => {
+  api.adminFetch.mockReset();
+  window.localStorage.clear();
+});
 afterEach(cleanup);
 
 describe("Price Alerts tab", () => {
@@ -175,6 +178,68 @@ describe("Price Alerts tab", () => {
     await user.type(pct, "0");
     expect(screen.getByRole("alert")).toHaveTextContent("Your inventory: enter a whole percent from 1 to 500.");
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("hides (or shows only) the cards you stock on the All Magic cards list, and remembers it", async () => {
+    const user = userEvent.setup();
+    api.adminFetch.mockResolvedValue(response());
+    renderTab("market");
+    const table = await screen.findByRole("region", { name: "Magic card price rises" });
+    const names = () => within(table).queryAllByRole("link").map((a) => a.textContent);
+    expect(names()).toEqual(["Sol Ring", "Lightning Bolt"]);
+
+    await user.selectOptions(screen.getByLabelText("Show"), "Hide cards I stock");
+    expect(names()).toEqual(["Sol Ring"]);
+    expect(screen.getByText("Showing 1 of 2 — cards you stock are hidden.")).toBeTruthy();
+
+    await user.selectOptions(screen.getByLabelText("Show"), "Only cards I stock");
+    expect(names()).toEqual(["Lightning Bolt"]);
+
+    // Remembered on this device.
+    await user.selectOptions(screen.getByLabelText("Show"), "Hide cards I stock");
+    cleanup();
+    renderTab("market");
+    expect(await screen.findByLabelText("Show")).toHaveValue("hide");
+    expect(within(screen.getByRole("region", { name: "Magic card price rises" })).queryAllByRole("link").map((a) => a.textContent)).toEqual([
+      "Sol Ring",
+    ]);
+  });
+
+  it("says why the list is empty when every rise is a card you stock", async () => {
+    const user = userEvent.setup();
+    api.adminFetch.mockResolvedValue(
+      response({ alerts: [alert({ cardName: "Lightning Bolt", inStockQuantity: 2 })] }),
+    );
+    renderTab("market");
+    await screen.findByRole("region", { name: "Magic card price rises" });
+    await user.selectOptions(screen.getByLabelText("Show"), "Hide cards I stock");
+    expect(screen.getByText("Every rise here is a card you stock. Change Show to All cards to see them.")).toBeTruthy();
+  });
+
+  it("has no stock filter on your inventory list (it's all stock)", async () => {
+    window.localStorage.setItem("gg-price-alerts-stock-filter", "hide");
+    api.adminFetch.mockResolvedValue(response());
+    renderTab("inventory");
+    const table = await screen.findByRole("region", { name: "Inventory price rises" });
+    expect(screen.queryByLabelText("Show")).toBeNull();
+    expect(within(table).getByText("Ragavan, Nimble Pilferer")).toBeTruthy();
+  });
+
+  it("sorts by the lowest or highest rise, and remembers the choice", async () => {
+    const user = userEvent.setup();
+    api.adminFetch.mockResolvedValue(response());
+    renderTab("market");
+    const table = await screen.findByRole("region", { name: "Magic card price rises" });
+    const names = () => within(table).queryAllByRole("link").map((a) => a.textContent);
+    expect(screen.getByLabelText("Sort")).toHaveValue("pctHigh");
+    expect(names()).toEqual(["Sol Ring", "Lightning Bolt"]); // +40%, +13.3%
+
+    await user.selectOptions(screen.getByLabelText("Sort"), "Rise %: low to high");
+    expect(names()).toEqual(["Lightning Bolt", "Sol Ring"]);
+
+    await user.selectOptions(screen.getByLabelText("Sort"), "Rise $: high to low");
+    expect(names()).toEqual(["Sol Ring", "Lightning Bolt"]); // +$0.40 vs +$0.40, then bigger %
+    expect(window.localStorage.getItem("gg-price-alerts-sort")).toBe("dollarsHigh");
   });
 
   it("can be turned on or off per device in notification settings", () => {

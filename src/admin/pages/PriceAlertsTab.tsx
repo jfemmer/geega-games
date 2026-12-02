@@ -14,6 +14,21 @@ import { formatCents, timeAgo } from "../utils/format";
 import { FINISH_LABELS } from "../utils/labels";
 import type { CardFinish } from "../types";
 import {
+  PRICE_ALERT_SORTS,
+  STOCK_FILTERS,
+  isPriceAlertSort,
+  isStockFilter,
+  loadPriceAlertSort,
+  loadStockFilter,
+  matchesSearch,
+  matchesStockFilter,
+  savePriceAlertSort,
+  saveStockFilter,
+  sortPriceAlerts,
+  type PriceAlertSort,
+  type StockFilter,
+} from "./priceAlertView";
+import {
   MARKET_ALERTS_PER_CHECK,
   PRICE_ALERT_SCOPES,
   PRICE_WATCH_LOOKBACKS,
@@ -53,14 +68,6 @@ type CheckResponse = PriceAlertsResponse & {
 const ENDPOINT = "/api/admin/price-alerts";
 const PAGE_SIZE = 25;
 
-const SORTS = [
-  { value: "pct", label: "Biggest % rise" },
-  { value: "dollars", label: "Biggest $ rise" },
-  { value: "price", label: "Highest price" },
-  { value: "name", label: "Card name" },
-] as const;
-type SortKey = (typeof SORTS)[number]["value"];
-
 function isScope(value: unknown): value is PriceAlertScope {
   return value === "inventory" || value === "market";
 }
@@ -92,7 +99,9 @@ export function PriceAlertsTab({
   const [runId, setRunId] = useState<string | null>(null);
   const [scope, setScope] = useState<PriceAlertScope>(isScope(requestedScope) ? requestedScope : "inventory");
   const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<SortKey>("pct");
+  // Both remembered on this device.
+  const [sort, setSort] = useState<PriceAlertSort>(loadPriceAlertSort);
+  const [stockFilter, setStockFilter] = useState<StockFilter>(loadStockFilter);
   const [page, setPage] = useState(1);
   const [checking, setChecking] = useState(false);
 
@@ -169,25 +178,13 @@ export function PriceAlertsTab({
     [alerts],
   );
 
-  const rows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const list = alerts.filter(
-      (a) =>
-        a.scope === scope &&
-        (q === "" ||
-          a.cardName.toLowerCase().includes(q) ||
-          a.setCode.toLowerCase() === q ||
-          (a.setName ?? "").toLowerCase().includes(q)),
-    );
-    const gain = (a: PriceAlert) => a.currentCents - a.baselineCents;
-    const sorters: Record<SortKey, (a: PriceAlert, b: PriceAlert) => number> = {
-      pct: (a, b) => b.changePct - a.changePct || b.currentCents - a.currentCents,
-      dollars: (a, b) => gain(b) - gain(a) || b.changePct - a.changePct,
-      price: (a, b) => b.currentCents - a.currentCents,
-      name: (a, b) => a.cardName.localeCompare(b.cardName),
-    };
-    return [...list].sort(sorters[sort]);
-  }, [alerts, scope, search, sort]);
+  // The stock filter is for the All Magic cards list (every inventory alert is in stock).
+  const filteringStock = scope === "market" && stockFilter !== "all";
+  const { rows, beforeStockFilter } = useMemo(() => {
+    const matching = alerts.filter((a) => a.scope === scope && matchesSearch(a, search));
+    const shown = filteringStock ? matching.filter((a) => matchesStockFilter(a, stockFilter)) : matching;
+    return { rows: sortPriceAlerts(shown, sort), beforeStockFilter: matching.length };
+  }, [alerts, scope, search, sort, stockFilter, filteringStock]);
 
   const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
@@ -289,6 +286,19 @@ export function PriceAlertsTab({
     scope === "market" && selectedRun != null && selectedRun.marketAlertsFound > selectedRun.marketAlerts;
   const scopeEnabled = scope === "inventory" ? data.settings.inventoryEnabled : data.settings.marketEnabled;
 
+  function emptyMessage(): string {
+    if (selectedRun && !selectedRun.baselineDate) return "This was the first check, so there was nothing to compare yet.";
+    if (search.trim() && beforeStockFilter === 0) return "No cards match your search.";
+    if (filteringStock && beforeStockFilter > 0) {
+      return stockFilter === "hide"
+        ? "Every rise here is a card you stock. Change Show to All cards to see them."
+        : "None of these rises are cards you stock.";
+    }
+    return scope === "inventory"
+      ? "None of your cards rose past your alert level in this check."
+      : "No Magic cards rose past your alert level in this check.";
+  }
+
   return (
     <div className="gg-price-alerts">
       <SectionCard
@@ -340,15 +350,35 @@ export function PriceAlertsTab({
                     </option>
                   ))}
                 </SelectField>
+                {scope === "market" && (
+                  <SelectField
+                    label="Show"
+                    value={stockFilter}
+                    onChange={(e) => {
+                      if (!isStockFilter(e.target.value)) return;
+                      setStockFilter(e.target.value);
+                      saveStockFilter(e.target.value);
+                      setPage(1);
+                    }}
+                  >
+                    {STOCK_FILTERS.map((f) => (
+                      <option key={f.value} value={f.value}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </SelectField>
+                )}
                 <SelectField
                   label="Sort"
                   value={sort}
                   onChange={(e) => {
-                    setSort(e.target.value as SortKey);
+                    if (!isPriceAlertSort(e.target.value)) return;
+                    setSort(e.target.value);
+                    savePriceAlertSort(e.target.value);
                     setPage(1);
                   }}
                 >
-                  {SORTS.map((s) => (
+                  {PRICE_ALERT_SORTS.map((s) => (
                     <option key={s.value} value={s.value}>
                       {s.label}
                     </option>
@@ -369,6 +399,12 @@ export function PriceAlertsTab({
                 narrow the list.
               </p>
             )}
+            {filteringStock && !loading && (
+              <p className="gg-muted gg-price-alerts__rule" aria-live="polite">
+                Showing {rows.length.toLocaleString("en-US")} of {beforeStockFilter.toLocaleString("en-US")}
+                {stockFilter === "hide" ? " — cards you stock are hidden." : " — only cards you stock."}
+              </p>
+            )}
 
             {loading ? (
               <TableSkeleton rows={6} cols={3} />
@@ -379,15 +415,7 @@ export function PriceAlertsTab({
                   rows={pageRows}
                   rowKey={(a) => a.id}
                   caption={scope === "inventory" ? "Inventory price rises" : "Magic card price rises"}
-                  emptyContent={
-                    selectedRun && !selectedRun.baselineDate
-                      ? "This was the first check, so there was nothing to compare yet."
-                      : search
-                        ? "No cards match your search."
-                        : scope === "inventory"
-                          ? "None of your cards rose past your alert level in this check."
-                          : "No Magic cards rose past your alert level in this check."
-                  }
+                  emptyContent={emptyMessage()}
                 />
                 {rows.length > PAGE_SIZE && (
                   <Pagination page={page} pageSize={PAGE_SIZE} total={rows.length} onPage={setPage} />
