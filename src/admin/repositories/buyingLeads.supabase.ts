@@ -10,6 +10,7 @@ import type {
   BuyingLeadsQuery,
 } from "../types";
 import type { Database } from "../../types/database";
+import { BULK_COLLECTION_TYPES } from "../../store/lib/bulkBuying";
 import { LARGE_SELL_COLLECTION_SIZES } from "../../store/lib/sellTypes";
 
 // LIVE BuyingLeadsRepository — real Sell Your Cards / Sell Your Collection
@@ -124,7 +125,7 @@ export const buyingLeadsRepository = {
       q = q.gt("total_cards", 0);
     }
     if (query.bulk) {
-      q = q.contains("collection_types", ["bulk_cards"]);
+      q = q.overlaps("collection_types", [...BULK_COLLECTION_TYPES]);
     }
     if (query.largeCollection) {
       q = q.in("collection_size", Array.from(LARGE_SELL_COLLECTION_SIZES));

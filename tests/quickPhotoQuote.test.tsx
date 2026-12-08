@@ -101,7 +101,7 @@ describe("QuickPhotoQuote", () => {
     vi.stubGlobal("fetch", fetchMock);
     const user = userEvent.setup();
     render(<QuickPhotoQuote />);
-    await user.click(screen.getByRole("checkbox", { name: "Bulk (boxes of commons)" }));
+    await user.click(screen.getByRole("checkbox", { name: "Bulk commons & uncommons" }));
     await user.click(screen.getByRole("button", { name: /next: where to send your offer/i }));
     await fillContact(user);
     await user.click(screen.getByRole("button", { name: "Get my free offer" }));
@@ -194,8 +194,14 @@ describe("QuickPhotoQuote", () => {
   });
 
   it("starts from what the page already knows", async () => {
-    render(<QuickPhotoQuote defaultTypes={["bulk_cards"]} defaultCards={12000} />);
-    expect(screen.getByRole("checkbox", { name: "Bulk (boxes of commons)" })).toBeChecked();
+    render(<QuickPhotoQuote bulkFirst defaultCards={12000} />);
+    // Bulk leads, but which kind is the seller's to say.
+    expect(screen.getAllByRole("checkbox").slice(0, 2).map((c) => c.parentElement?.textContent)).toEqual([
+      "Bulk commons & uncommons",
+      "Bulk rares",
+    ]);
+    expect(screen.getByRole("checkbox", { name: "Bulk commons & uncommons" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Bulk rares" })).not.toBeChecked();
     expect(screen.getByRole("radio", { name: "10,000+ cards" })).toBeChecked();
     expect(screen.getByLabelText(/roughly how many/i)).toHaveValue("12,000");
     // A different size means the calculator's count was wrong.
@@ -219,7 +225,9 @@ describe("QuickPhotoQuote", () => {
     }));
     vi.stubGlobal("fetch", fetchMock);
     const user = userEvent.setup();
-    render(<QuickPhotoQuote defaultTypes={["bulk_cards"]} />);
+    render(<QuickPhotoQuote bulkFirst />);
+    await user.click(screen.getByRole("checkbox", { name: "Bulk commons & uncommons" }));
+    await user.click(screen.getByRole("checkbox", { name: "Bulk rares" }));
     await user.click(screen.getByRole("radio", { name: "10,000+ cards" }));
     await user.type(screen.getByLabelText(/roughly how many/i), "40,000");
     await user.click(screen.getByText("Add more detail (optional)"));
@@ -233,7 +241,7 @@ describe("QuickPhotoQuote", () => {
     expect(await screen.findByText("GG-S-100043")).toBeInTheDocument();
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, { body: string }];
     expect(JSON.parse(init.body).collection).toMatchObject({
-      collectionTypes: ["bulk_cards"],
+      collectionTypes: ["bulk_cards", "bulk_rares"],
       collectionEras: ["1990s"],
       estimatedCardCount: 40000,
       sortedState: "unsorted",
