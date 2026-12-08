@@ -3,7 +3,13 @@ import { OFFER_REPLY_HOURS } from "../lib/buyTerms";
 import { CollectionPhotoUpload, MAX_PHOTO_BYTES } from "./sell/CollectionPhotoUpload";
 import { submitSellForm, uploadSellPhoto } from "../lib/sellApi";
 import { rememberClaim } from "../lib/guestClaims";
-import { OVERALL_CONDITIONS, SORTED_STATES, collectionSizeFor, parseCardCount } from "../lib/bulkBuying";
+import {
+  BULK_COLLECTION_TYPES,
+  OVERALL_CONDITIONS,
+  SORTED_STATES,
+  collectionSizeFor,
+  parseCardCount,
+} from "../lib/bulkBuying";
 import { parseDollarsToCents } from "../lib/sortingService";
 import {
   SELL_COLLECTION_SIZE_OPTIONS,
@@ -35,9 +41,18 @@ const QUICK_QUOTE_TYPES: { value: string; label: string }[] = [
   { value: "individual_singles", label: "A few valuable cards" },
   { value: "binder_collection", label: "Binders or a collection" },
   { value: "commander_decks", label: "Commander or other decks" },
-  { value: "bulk_cards", label: "Bulk (boxes of commons)" },
+  { value: "bulk_cards", label: "Bulk commons & uncommons" },
+  { value: "bulk_rares", label: "Bulk rares" },
   { value: "sealed_product", label: "Sealed product" },
   { value: "mixed_collection", label: "A mix / not sure" },
+];
+
+const isBulk = (t: { value: string }) => (BULK_COLLECTION_TYPES as readonly string[]).includes(t.value);
+
+/** The same choices with the bulk ones leading, for the bulk page. */
+const BULK_FIRST_TYPES = [
+  ...QUICK_QUOTE_TYPES.filter(isBulk),
+  ...QUICK_QUOTE_TYPES.filter((t) => !isBulk(t)),
 ];
 
 const HANDOFFS: { value: SellContactInfo["transactionPreference"]; label: string }[] = [
@@ -67,18 +82,18 @@ const BIGGEST_SIZE = "10000_plus";
 
 export default function QuickPhotoQuote({
   defaultHandoff = "not_sure",
-  defaultTypes = [],
+  bulkFirst = false,
   defaultCards = null,
 }: {
   defaultHandoff?: Handoff;
-  /** Ticked to start with, e.g. ["bulk_cards"] on the bulk page. */
-  defaultTypes?: string[];
+  /** List the bulk choices first (the bulk page). Nothing is ticked: commons and rares are priced very differently. */
+  bulkFirst?: boolean;
   /** A rough count the seller already worked out (the bulk calculator). */
   defaultCards?: number | null;
 }) {
   const [draftId] = useState(newLocalId);
   const [step, setStep] = useState<1 | 2>(1);
-  const [types, setTypes] = useState<string[]>(defaultTypes);
+  const [types, setTypes] = useState<string[]>([]);
   const [size, setSize] = useState(() => (defaultCards ? collectionSizeFor(defaultCards) : ""));
   const [cardCount, setCardCount] = useState(() => (defaultCards ? defaultCards.toLocaleString("en-US") : ""));
   const [eras, setEras] = useState<string[]>([]);
@@ -329,7 +344,7 @@ export default function QuickPhotoQuote({
         <fieldset className="gg-qq__group">
           <legend>What do you have? Pick any that fit.</legend>
           <div className="gg-qq__chips">
-            {QUICK_QUOTE_TYPES.map((t) => (
+            {(bulkFirst ? BULK_FIRST_TYPES : QUICK_QUOTE_TYPES).map((t) => (
               <label key={t.value} className={types.includes(t.value) ? "gg-qq__chip gg-qq__chip--on" : "gg-qq__chip"}>
                 <input type="checkbox" checked={types.includes(t.value)} onChange={() => toggleType(t.value)} />
                 {t.label}

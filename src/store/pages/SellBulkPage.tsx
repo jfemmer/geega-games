@@ -176,7 +176,7 @@ export default function SellBulkPage() {
           {/* A count from the calculator starts the form over with it filled in. */}
           <QuickPhotoQuote
             key={query.get("cards") ?? ""}
-            defaultTypes={["bulk_cards"]}
+            bulkFirst
             defaultCards={parseCardCount(query.get("cards") ?? "")}
           />
         </div>

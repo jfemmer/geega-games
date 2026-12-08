@@ -13,6 +13,9 @@
 export const BULK_PATH = "/sell-bulk-mtg-cards";
 export const BULK_CALCULATOR_PATH = "/mtg-bulk-calculator";
 
+/** The two kinds of bulk a seller can pick (sell_submissions.collection_types). */
+export const BULK_COLLECTION_TYPES = ["bulk_cards", "bulk_rares"] as const;
+
 // ---- Counting cards without counting them -----------------------------------
 // Physical facts, all approximate: a Magic card weighs about 1.8 g and is
 // about 0.3 mm thick, so roughly 250 to the pound and 80 to the inch.

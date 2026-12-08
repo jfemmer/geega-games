@@ -26,8 +26,10 @@ describe("the bulk landing page", () => {
     const form = html.indexOf('id="quick-quote"');
     expect(form).toBeGreaterThan(html.indexOf("<h1"));
     expect(form).toBeLessThan(html.indexOf("How it works"));
-    // Bulk is already picked.
-    expect(html).toMatch(/gg-qq__chip--on[^>]*>\s*<input[^>]*checked[^>]*>\s*Bulk \(boxes of commons\)/);
+    // Both kinds of bulk, ahead of everything else.
+    const choices = html.slice(form);
+    expect(choices.indexOf("Bulk commons &amp; uncommons")).toBeLessThan(choices.indexOf("Bulk rares"));
+    expect(choices.indexOf("Bulk rares")).toBeLessThan(choices.indexOf("A few valuable cards"));
   });
 
   // Owner's rule: no bulk rate is published until the owner sets one, and the
