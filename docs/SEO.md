@@ -6,7 +6,7 @@ cards: nationwide by mail, locally in St. Louis, and in person within about a
 targets, and the off-site work that decides local rankings. The site can't
 handle that off-site part on its own.
 
-_Last updated: 2026-11-02_
+_Last updated: 2026-12-08_
 
 ---
 
@@ -31,6 +31,31 @@ lead on price-per-card and mail-in. Geega can't win on buylist breadth. The
 edge is **people instead of a spreadsheet**: unsorted collections are fine,
 someone looks at every card, and **we come to you**. Mail-in buylists can't
 offer that last one, and every sell page leads with it.
+
+### Selling bulk (2026-12-08)
+| Query shape | Target page |
+|---|---|
+| sell bulk mtg cards · sell bulk magic cards · mtg bulk buyers · who buys bulk magic cards · sell unsorted magic cards | `/sell-bulk-mtg-cards` |
+
+One page per intent, so they don't compete: `/sell-bulk-mtg-cards` is for people
+ready to sell boxes, `/sell-my-collection` for collections and singles, and the
+guides (marked `bulk: true` in `src/seo/guides.ts`) for people still deciding.
+Each bulk guide ends by pointing at the bulk page, and every Magic sell page
+links to it. `/sell-bulk-magic-cards` redirects there.
+
+- **The form comes first** on the bulk page. On `/sell-my-collection` it's below
+  the steps and rates. Admin → Overview → "Seller forms: where people stop"
+  shows which order gets more people through; copy the winner.
+- **No bulk rate is published.** Rates live in the database, empty and hidden,
+  until the owner sets them in admin → Acquisitions → Bulk rates. The singles
+  rates in `buyTerms.ts` are not bulk rates; `tests/bulkPages.test.tsx` fails if
+  one appears on a bulk page.
+- **The price range in the bulk-worth guide** is other buyers' posted rates,
+  checked 2026-12-08. Recheck it when the guide's `updated` date is bumped.
+- **Area pages carry the quick form.** They used to send people to the 4-step
+  form on `/sell`.
+- **Measuring it:** admin → Acquisitions (visits → leads → offers → purchases →
+  profit, by source and landing page).
 
 ### Selling, St. Louis (meet up)
 | Query shape | Target page |
@@ -66,7 +91,12 @@ are the same text with the city swapped.
 |---|---|
 | how much is my mtg collection worth · how to tell if magic cards are valuable · are old magic cards worth anything | `/guides/how-much-is-my-mtg-collection-worth` |
 | inherited magic cards · what to do with old magic card collection · sell estate mtg collection | `/guides/inherited-magic-card-collection` |
-| sell mtg bulk · how to sell bulk magic cards · mtg bulk buylist | `/guides/how-to-sell-bulk-magic-cards` |
+| how to sell bulk magic cards · what to do with bulk magic cards | `/guides/how-to-sell-bulk-magic-cards` |
+| how much are bulk magic cards worth · mtg bulk prices per 1000 | `/guides/how-much-are-bulk-magic-cards-worth` |
+| should i sort my magic cards before selling | `/guides/should-you-sort-magic-cards-before-selling` |
+| how to ship bulk magic cards · ship mtg cards media mail | `/guides/how-to-ship-bulk-magic-cards` |
+| magic cards storage unit · estate sale magic cards | `/guides/magic-cards-from-storage-units-and-estate-sales` |
+| how many magic cards in a pound · how much do 1000 magic cards weigh | `/mtg-bulk-calculator` |
 | where to sell magic cards · best place to sell mtg cards · tcgplayer vs ebay vs buylist | `/guides/where-to-sell-magic-cards` |
 | are my old pokemon cards worth anything · how to tell if pokemon cards are valuable | `/guides/are-my-old-pokemon-cards-worth-anything` |
 | are my old video games worth money · what old games are worth money | `/guides/are-my-old-video-games-worth-money` |
@@ -498,7 +528,7 @@ quote them from there, never type them into copy.
 
 ## 5. Content backlog (one new guide every 2–4 weeks)
 
-- How to ship Magic cards safely (by value tier)
+- How to ship single Magic cards safely, by value (bulk is covered)
 - Sell cards one by one vs. as a collection: which gets you more
 - The Reserved List, explained for non-players
 - How to identify Alpha, Beta, Unlimited and Revised cards

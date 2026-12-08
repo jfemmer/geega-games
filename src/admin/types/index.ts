@@ -1333,6 +1333,18 @@ export interface BuyingLeadSummary {
   priority: BuyingLeadPriority;
   favorited: boolean;
   estimatedValueCents: number | null;
+  collectionTypes: string[];
+  /** The seller's own rough count, when they gave one. */
+  estimatedCardCount: number | null;
+  /** The offer's PayPal amount. */
+  offerValueCents: number | null;
+  purchaseAmountCents: number | null;
+  /** Staff's deal numbers (src/store/lib/bulkBuying.ts): gas and postage, expected resale, revenue so far. */
+  acquisitionCostCents: number | null;
+  expectedResaleCents: number | null;
+  realizedRevenueCents: number | null;
+  /** Where the seller came from: tagged link, referral code, first page, what they said. */
+  source: LeadSourceFields;
 }
 
 export interface BuyingLeadCard {
@@ -1367,15 +1379,16 @@ export interface BuyingLeadPhoto {
 
 export interface BuyingLeadDetail extends BuyingLeadSummary {
   userId: string | null;
-  collectionTypes: string[];
   collectionEras: string[];
+  /** "Are they sorted?", overall condition and asking price, when the seller said. */
+  sortedState: string | null;
+  overallCondition: string | null;
+  askingPriceCents: number | null;
   timeline: string | null;
   valuableCardsNotes: string | null;
   notes: string | null;
   internalNotes: string | null;
   referralSource: string | null;
-  /** The offer's PayPal amount. */
-  offerValueCents: number | null;
   /** The store-credit amount sent with the offer; null on offers sent before 2026-11-02 (credit = PayPal + bonus). */
   creditOfferCents: number | null;
   /** When staff actually sent offerValueCents to the seller via Send Offer. Null means it's still just a private note. */
@@ -1391,15 +1404,12 @@ export interface BuyingLeadDetail extends BuyingLeadSummary {
   /** Store credit actually issued (set when the lead is marked completed). */
   storeCreditCents: number | null;
   storeCreditIssuedAt: string | null;
-  purchaseAmountCents: number | null;
   contactedAt: string | null;
   closedAt: string | null;
   cards: BuyingLeadCard[];
   photos: BuyingLeadPhoto[];
   /** The seller ticked "if Geega Games passes, share it with a partner store". Null: never send it on. */
   partnerConsentAt: string | null;
-  /** Where the seller came from: tagged link, referral code, first page, what they said. */
-  source: LeadSourceFields;
 }
 
 export interface BuyingLeadsQuery {
@@ -1408,6 +1418,8 @@ export interface BuyingLeadsQuery {
   hasPhotos?: boolean;
   hasCardList?: boolean;
   largeCollection?: boolean;
+  /** Said they have bulk. */
+  bulk?: boolean;
 }
 /* ------------------------------------------------------------------ *
  * Partner Leads — Pokémon / One Piece / video game sellers who asked to

@@ -17,6 +17,7 @@ import { ScanReviewPage } from "./pages/scan/ScanReviewPage";
 import { QuickApprovePage } from "./pages/scan/QuickApprovePage";
 import { AnnouncementsPage } from "./pages/AnnouncementsPage";
 import { BuyingLeadsPage } from "./pages/BuyingLeadsPage";
+import { AcquisitionsPage } from "./pages/acquisitions/AcquisitionsPage";
 import { SortingPage } from "./pages/sorting/SortingPage";
 import { ReferralLeadsPage } from "./pages/ReferralLeadsPage";
 import { PartnersPage } from "./pages/PartnersPage";
@@ -117,6 +118,8 @@ function AdminDashboard() {
         return <AnnouncementsPage />;
       case "buying-leads":
         return <BuyingLeadsPage query={query} />;
+      case "acquisitions":
+        return <AcquisitionsPage />;
       case "sorting":
         return <SortingPage query={query} />;
       case "partner-leads":

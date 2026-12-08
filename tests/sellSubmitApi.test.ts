@@ -12,6 +12,8 @@ beforeAll(() => {
 const state: {
   recentCountForEmail: number;
   insertShouldFail: boolean;
+  /** Before the 20261208220000 database update: the new columns don't exist. */
+  missingBulkColumns?: boolean;
   cardsInsertShouldFail: boolean;
   insertedSubmission: Record<string, unknown> | null;
   insertedCards: unknown[] | null;
@@ -44,6 +46,12 @@ vi.mock("../api/_lib/supabaseAdmin.js", () => ({
             return {
               select: () => ({
                 single: async () => {
+                  if (state.missingBulkColumns && "estimated_card_count" in payload) {
+                    return {
+                      data: null,
+                      error: { message: "Could not find the 'estimated_card_count' column of 'sell_submissions' in the schema cache" },
+                    };
+                  }
                   if (state.insertShouldFail) {
                     return { data: null, error: { message: "insert failed" } };
                   }
@@ -164,6 +172,7 @@ const validCard = {
 beforeEach(() => {
   state.recentCountForEmail = 0;
   state.insertShouldFail = false;
+  state.missingBulkColumns = false;
   state.cardsInsertShouldFail = false;
   state.insertedSubmission = null;
   state.insertedCards = null;
@@ -291,6 +300,52 @@ describe("POST /api/sell/submit", () => {
       collection_types: ["bulk_cards"],
       collection_size: "10000_plus",
     });
+  });
+
+  const bulkDetails = {
+    collectionTypes: ["bulk_cards"],
+    collectionEras: ["1990s"],
+    collectionSize: "10000_plus",
+    notes: "Six long boxes",
+    estimatedCardCount: 40000,
+    sortedState: "unsorted",
+    overallCondition: "mixed",
+    askingPriceCents: 25000,
+  };
+
+  it("stores what the seller said about a big lot", async () => {
+    const res = await invoke({ contact: validContact, collection: bulkDetails, cards: [], agreedToTerms: true });
+    expect(res.statusCode).toBe(200);
+    expect(state.insertedSubmission).toMatchObject({
+      estimated_card_count: 40000,
+      sorted_state: "unsorted",
+      overall_condition: "mixed",
+      asking_price_cents: 25000,
+      notes: "Six long boxes",
+    });
+  });
+
+  it("ignores made-up answers instead of refusing the lead", async () => {
+    const res = await invoke({
+      contact: validContact,
+      collection: { ...bulkDetails, estimatedCardCount: "lots", sortedState: "x", overallCondition: 9, askingPriceCents: -1 },
+      cards: [],
+      agreedToTerms: true,
+    });
+    expect(res.statusCode).toBe(200);
+    for (const column of ["estimated_card_count", "sorted_state", "overall_condition", "asking_price_cents"]) {
+      expect(state.insertedSubmission).not.toHaveProperty(column);
+    }
+  });
+
+  it("keeps the lead, with the answers in its notes, before the database update has run", async () => {
+    state.missingBulkColumns = true;
+    const res = await invoke({ contact: validContact, collection: bulkDetails, cards: [], agreedToTerms: true });
+    expect(res.statusCode).toBe(200);
+    expect(state.insertedSubmission).not.toHaveProperty("estimated_card_count");
+    expect(state.insertedSubmission?.notes).toBe(
+      "Six long boxes\n\nAbout 40,000 cards\nSorted? Unsorted\nCondition: A mix\nAsking price: $250.00",
+    );
   });
 
   it("accepts a photos-only submission with no identified cards", async () => {

@@ -57,6 +57,21 @@ interface Body {
   favorited?: unknown;
   offerValueCents?: unknown;
   purchaseAmountCents?: unknown;
+  // Deal numbers (20261208220000): staff only, never shown to the seller.
+  acquisitionCostCents?: unknown;
+  expectedResaleCents?: unknown;
+  realizedRevenueCents?: unknown;
+}
+
+const MAX_DEAL_CENTS = 100_000_000;
+
+/** A deal number from the request: undefined when not sent, null to clear it. */
+function dealCents(value: unknown, label: string): number | null | undefined {
+  if (value === undefined || value === null) return value;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > MAX_DEAL_CENTS) {
+    throw new HttpError(400, `Invalid ${label}.`);
+  }
+  return value;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -112,6 +127,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       patch.purchase_amount_cents = body.purchaseAmountCents;
     }
+
+    const acquisitionCost = dealCents(body.acquisitionCostCents, "acquisition cost");
+    if (acquisitionCost !== undefined) patch.acquisition_cost_cents = acquisitionCost;
+    const expectedResale = dealCents(body.expectedResaleCents, "expected resale");
+    if (expectedResale !== undefined) patch.expected_resale_cents = expectedResale;
+    const realizedRevenue = dealCents(body.realizedRevenueCents, "revenue so far");
+    if (realizedRevenue !== undefined) patch.realized_revenue_cents = realizedRevenue;
 
     if (Object.keys(patch).length === 0) {
       throw new HttpError(400, "No changes provided.");
