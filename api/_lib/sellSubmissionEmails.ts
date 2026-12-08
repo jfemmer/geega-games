@@ -183,7 +183,8 @@ export async function sendSellSubmissionAdminNotification(
     title: `${submission.source === "quick_quote" ? "New photo quote" : "New buying lead"} · ${submission.reference_number}`,
     body: [
       shortName(submission.first_name, submission.last_name),
-      cardCount ? `${cardCount} card${cardCount === 1 ? "" : "s"}` : null,
+      // No card list: how big they said it is.
+      cardCount ? `${cardCount} card${cardCount === 1 ? "" : "s"}` : data.collectionSizeLabel,
       photoCount ? `${photoCount} photo${photoCount === 1 ? "" : "s"}` : null,
       HANDOFF_PUSH_LABELS[submission.transaction_preference] ?? null,
       location,

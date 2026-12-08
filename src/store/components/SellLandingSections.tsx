@@ -11,6 +11,7 @@ import {
 import { GOOGLE_REVIEW_URL, HUB_CITY, MAX_DRIVE_HOURS } from "../../seo/site";
 import { ADVERTISED_TRADE_TERMS } from "../lib/tradeAdvertised";
 import { TRADE_IN_PATH } from "../lib/tradeCenter";
+import { BULK_PATH } from "../lib/bulkBuying";
 import { moneyShort } from "../lib/tradeShipping";
 import {
   SELL_AREAS,
@@ -45,7 +46,7 @@ import {
 // track record by the buttons (ShopRatingLine) and plainer, more specific
 // wording throughout.
 
-const WHAT_WE_BUY: { title: string; text: string }[] = [
+const WHAT_WE_BUY: { title: string; text: string; more?: { label: string; to: string } }[] = [
   {
     title: "Whole collections",
     text: "Binders, boxes and storage totes — sorted or completely unsorted, big or small.",
@@ -69,6 +70,7 @@ const WHAT_WE_BUY: { title: string; text: string }[] = [
   {
     title: "Bulk & sealed product",
     text: "Commons, uncommons and bulk rares by the box, plus sealed packs, boxes and precons.",
+    more: { label: "Sell bulk cards", to: BULK_PATH },
   },
 ];
 
@@ -80,7 +82,15 @@ export function WhatWeBuySection({ heading = "What we buy" }: { heading?: string
         {WHAT_WE_BUY.map((item) => (
           <div className="gg-collect-card" key={item.title}>
             <h3>{item.title}</h3>
-            <p>{item.text}</p>
+            <p>
+              {item.text}
+              {item.more && (
+                <>
+                  {" "}
+                  <Link to={item.more.to}>{item.more.label}</Link>
+                </>
+              )}
+            </p>
           </div>
         ))}
       </div>
@@ -93,7 +103,12 @@ export function WhatWeBuySection({ heading = "What we buy" }: { heading?: string
  * 2026-09-25: payment protection, no pressure, fair condition grading). Only
  * things that are already true; nothing about payout amounts or timing.
  */
-export function TrustSection() {
+export function TrustSection({
+  showRates = true,
+}: {
+  /** Quote the singles rates. Off where the page isn't about singles (bulk). */
+  showRates?: boolean;
+} = {}) {
   return (
     <section className="gg-collect-section gg-collect-trust">
       <h2>What you can count on</h2>
@@ -102,7 +117,7 @@ export function TrustSection() {
           <h3>Protected payment</h3>
           <p>
             PayPal Goods &amp; Services, protected for both of us, or store credit on a free Geega
-            Games account ({CREDIT_SUMMARY}). We never ask you to use Friends &amp; Family.
+            Games account{showRates ? ` (${CREDIT_SUMMARY})` : ""}. We never ask you to use Friends &amp; Family.
           </p>
         </div>
         <div className="gg-collect-card">

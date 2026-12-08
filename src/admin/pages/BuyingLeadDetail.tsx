@@ -27,6 +27,14 @@ import {
 } from "../utils/labels";
 import type { BuyingLeadDetail, BuyingLeadPriority, BuyingLeadStatus } from "../types";
 import { creditToIssueCents, offeredCreditCents } from "../../store/lib/sellTypes";
+import {
+  OVERALL_CONDITIONS,
+  SORTED_STATES,
+  choiceLabel,
+  dealCostCents,
+  expectedProfitCents,
+  realizedProfitCents,
+} from "../../store/lib/bulkBuying";
 import { CREDIT_MIN_LABEL, SINGLES_CREDIT_PERCENT, SINGLES_PAYPAL_MAX_PERCENT } from "../../store/lib/buyTerms";
 
 // "offer_made" is deliberately absent — it's only ever reached through the
@@ -75,6 +83,9 @@ export function BuyingLeadDetailDrawer({
   const [offerInput, setOfferInput] = useState(dollarsFromCents(lead?.offerValueCents ?? null));
   const [creditInput, setCreditInput] = useState(dollarsFromCents(lead?.creditOfferCents ?? null));
   const [purchaseInput, setPurchaseInput] = useState(dollarsFromCents(lead?.purchaseAmountCents ?? null));
+  const [costInput, setCostInput] = useState(dollarsFromCents(lead?.acquisitionCostCents ?? null));
+  const [resaleInput, setResaleInput] = useState(dollarsFromCents(lead?.expectedResaleCents ?? null));
+  const [revenueInput, setRevenueInput] = useState(dollarsFromCents(lead?.realizedRevenueCents ?? null));
 
   // This drawer stays mounted across leads (no `key` in BuyingLeadsPage), so
   // without this the previous lead's unsaved text would still be sitting in
@@ -88,6 +99,9 @@ export function BuyingLeadDetailDrawer({
     setOfferInput(dollarsFromCents(lead?.offerValueCents ?? null));
     setCreditInput(dollarsFromCents(lead?.creditOfferCents ?? null));
     setPurchaseInput(dollarsFromCents(lead?.purchaseAmountCents ?? null));
+    setCostInput(dollarsFromCents(lead?.acquisitionCostCents ?? null));
+    setResaleInput(dollarsFromCents(lead?.expectedResaleCents ?? null));
+    setRevenueInput(dollarsFromCents(lead?.realizedRevenueCents ?? null));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lead?.id]);
 
@@ -203,6 +217,25 @@ export function BuyingLeadDetailDrawer({
           {lead.collectionTypes.length > 0 && (
             <p className="gg-card-meta">
               {lead.collectionTypes.map((t) => COLLECTION_TYPE_LABELS[t] ?? t).join(", ")}
+            </p>
+          )}
+          {lead.estimatedCardCount != null && (
+            <p className="gg-card-meta">Says about {lead.estimatedCardCount.toLocaleString("en-US")} cards</p>
+          )}
+          {(lead.sortedState || lead.overallCondition) && (
+            <p className="gg-card-meta">
+              {[
+                lead.sortedState && `Sorted: ${choiceLabel(SORTED_STATES, lead.sortedState) ?? lead.sortedState}`,
+                lead.overallCondition &&
+                  `Condition: ${choiceLabel(OVERALL_CONDITIONS, lead.overallCondition) ?? lead.overallCondition}`,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          )}
+          {lead.askingPriceCents != null && (
+            <p>
+              <strong>Asking price:</strong> {formatCents(lead.askingPriceCents)}
             </p>
           )}
           {lead.collectionEras.length > 0 && (
@@ -530,6 +563,75 @@ export function BuyingLeadDetailDrawer({
             </div>
           )}
           <p className="gg-card-meta">The final purchase amount stays internal only.</p>
+
+          <h4>Deal numbers</h4>
+          <div className="gg-form-grid">
+            <TextField
+              label="Gas, postage and fees (USD)"
+              type="number"
+              min={0}
+              step="0.01"
+              value={costInput}
+              onChange={(e) => setCostInput(e.target.value)}
+            />
+            <TextField
+              label="Expected resale, after fees (USD)"
+              type="number"
+              min={0}
+              step="0.01"
+              value={resaleInput}
+              onChange={(e) => setResaleInput(e.target.value)}
+            />
+            <TextField
+              label="Brought in so far (USD)"
+              type="number"
+              min={0}
+              step="0.01"
+              value={revenueInput}
+              onChange={(e) => setRevenueInput(e.target.value)}
+            />
+          </div>
+          <p className="gg-card-meta">
+            {(() => {
+              // From what's typed, so the profit moves as staff try numbers out.
+              const deal = {
+                offerValueCents: centsFromDollars(offerInput),
+                purchaseAmountCents: centsFromDollars(purchaseInput),
+                acquisitionCostCents: centsFromDollars(costInput),
+                expectedResaleCents: centsFromDollars(resaleInput),
+                realizedRevenueCents: centsFromDollars(revenueInput),
+              };
+              const cost = dealCostCents(deal);
+              const expected = expectedProfitCents(deal);
+              const realized = realizedProfitCents(deal);
+              return [
+                cost == null ? "Add an offer or purchase amount to see the profit." : `Total cost ${formatCents(cost)}`,
+                expected == null ? null : `Expected profit ${formatCents(expected)}`,
+                realized == null ? null : `Profit so far ${formatCents(realized)}`,
+              ]
+                .filter(Boolean)
+                .join(" · ");
+            })()}
+          </p>
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={savingField === "deal"}
+            onClick={() =>
+              run(
+                "deal",
+                () =>
+                  buyingLeadsRepository.setDealNumbers(lead.id, {
+                    acquisitionCostCents: centsFromDollars(costInput),
+                    expectedResaleCents: centsFromDollars(resaleInput),
+                    realizedRevenueCents: centsFromDollars(revenueInput),
+                  }),
+                "Deal numbers saved.",
+              )
+            }
+          >
+            Save deal numbers
+          </Button>
 
           <TextArea
             label="Internal notes (staff only)"

@@ -61,6 +61,12 @@ export const NAV_ITEMS: NavItem[] = [
     path: `${ADMIN_BASE}/buying-leads`,
   },
   {
+    key: "acquisitions",
+    label: "Acquisitions",
+    icon: "trends",
+    path: `${ADMIN_BASE}/acquisitions`,
+  },
+  {
     key: "sorting",
     label: "Collection Sorting",
     icon: "layers",
@@ -148,6 +154,7 @@ export const SECTION_TITLES: Record<string, string> = {
   scanning: "Card Scanning",
   announcements: "Announcements",
   "buying-leads": "Buying Leads",
+  acquisitions: "Acquisitions",
   sorting: "Collection Sorting",
   "partner-leads": "Partner Leads",
   partners: "Partners",

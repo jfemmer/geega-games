@@ -53,6 +53,23 @@ function mapSummary(row: SubmissionRow): BuyingLeadSummary {
     priority: row.priority as BuyingLeadPriority,
     favorited: row.favorited,
     estimatedValueCents: row.estimated_value_cents,
+    collectionTypes: row.collection_types ?? [],
+    offerValueCents: row.offer_value_cents,
+    purchaseAmountCents: row.purchase_amount_cents,
+    // Added by the 20261208220000 database update; absent until it runs.
+    estimatedCardCount: row.estimated_card_count ?? null,
+    acquisitionCostCents: row.acquisition_cost_cents ?? null,
+    expectedResaleCents: row.expected_resale_cents ?? null,
+    realizedRevenueCents: row.realized_revenue_cents ?? null,
+    source: {
+      utmSource: row.utm_source ?? null,
+      utmMedium: row.utm_medium ?? null,
+      utmCampaign: row.utm_campaign ?? null,
+      refCode: row.ref_code ?? null,
+      landingPath: row.landing_path ?? null,
+      referrerHost: row.referrer_host ?? null,
+      heardAbout: row.referral_source ?? null,
+    },
   };
 }
 
@@ -106,6 +123,9 @@ export const buyingLeadsRepository = {
     if (query.hasCardList) {
       q = q.gt("total_cards", 0);
     }
+    if (query.bulk) {
+      q = q.contains("collection_types", ["bulk_cards"]);
+    }
     if (query.largeCollection) {
       q = q.in("collection_size", Array.from(LARGE_SELL_COLLECTION_SIZES));
     }
@@ -158,14 +178,15 @@ export const buyingLeadsRepository = {
     return {
       ...mapSummary(row as SubmissionRow),
       userId: row.user_id,
-      collectionTypes: row.collection_types ?? [],
       collectionEras: row.collection_eras ?? [],
+      sortedState: row.sorted_state ?? null,
+      overallCondition: row.overall_condition ?? null,
+      askingPriceCents: row.asking_price_cents ?? null,
       timeline: row.timeline,
       valuableCardsNotes: row.valuable_cards_notes,
       notes: row.notes,
       internalNotes: row.internal_notes,
       referralSource: row.referral_source,
-      offerValueCents: row.offer_value_cents,
       creditOfferCents: row.credit_offer_cents,
       offerSentAt: row.offer_sent_at,
       offerResponse: row.offer_response,
@@ -176,19 +197,9 @@ export const buyingLeadsRepository = {
       storeCreditBonusPercent: row.store_credit_bonus_percent,
       storeCreditCents: row.store_credit_cents,
       storeCreditIssuedAt: row.store_credit_issued_at,
-      purchaseAmountCents: row.purchase_amount_cents,
       contactedAt: row.contacted_at,
       closedAt: row.closed_at,
       partnerConsentAt: row.partner_consent_at ?? null,
-      source: {
-        utmSource: row.utm_source ?? null,
-        utmMedium: row.utm_medium ?? null,
-        utmCampaign: row.utm_campaign ?? null,
-        refCode: row.ref_code ?? null,
-        landingPath: row.landing_path ?? null,
-        referrerHost: row.referrer_host ?? null,
-        heardAbout: row.referral_source ?? null,
-      },
       cards: ((cardRows ?? []) as CardRow[]).map(mapCard),
       photos: photos.map((p) => ({
         id: p.id,
@@ -229,6 +240,13 @@ export const buyingLeadsRepository = {
       method: "PATCH",
       body: { purchaseAmountCents },
     });
+  },
+  /** Staff's deal numbers: what it cost to get the cards, what they should bring in, what they have so far. */
+  async setDealNumbers(
+    id: string,
+    deal: { acquisitionCostCents: number | null; expectedResaleCents: number | null; realizedRevenueCents: number | null },
+  ): Promise<void> {
+    await adminFetch(`/api/admin/sell-submissions/${id}`, { method: "PATCH", body: deal });
   },
   /** Permanently deletes the lead and its photos. Owner-only; see the DELETE handler. */
   async remove(id: string): Promise<void> {

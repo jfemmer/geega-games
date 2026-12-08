@@ -11,6 +11,8 @@
   "redirects": [
     { "source": "/((?!api/).*)/", "destination": "/$1", "permanent": true },
     { "source": "/sell-magic-cards", "destination": "/sell-my-collection", "permanent": true },
+    { "source": "/sell-bulk-magic-cards", "destination": "/sell-bulk-mtg-cards", "permanent": true },
+    { "source": "/sell-bulk", "destination": "/sell-bulk-mtg-cards", "permanent": true },
     { "source": "/cards", "destination": "/shop", "permanent": true },
     { "source": "/cards/:id", "destination": "/shop", "permanent": true },
     { "source": "/index.html", "destination": "/", "permanent": true },
@@ -65,6 +67,8 @@
     { "source": "/sell", "destination": "/spa.html" },
     { "source": "/trade-in-magic-cards", "destination": "/trade-in-magic-cards/index.html" },
     { "source": "/sell-my-collection", "destination": "/sell-my-collection/index.html" },
+    { "source": "/sell-bulk-mtg-cards", "destination": "/sell-bulk-mtg-cards/index.html" },
+    { "source": "/mtg-bulk-calculator", "destination": "/mtg-bulk-calculator/index.html" },
     { "source": "/sell-magic-cards/:area", "destination": "/sell-magic-cards/:area/index.html" },
     { "source": "/sell-pokemon-cards", "destination": "/sell-pokemon-cards/index.html" },
     { "source": "/sell-one-piece-cards", "destination": "/sell-one-piece-cards/index.html" },

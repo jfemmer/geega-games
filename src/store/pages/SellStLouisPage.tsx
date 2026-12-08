@@ -18,6 +18,7 @@ import {
   WhatWeBuySection,
 } from "../components/SellLandingSections";
 import QuickPhotoQuote from "../components/QuickPhotoQuote";
+import { BULK_PATH } from "../lib/bulkBuying";
 import { CREDIT_MIN_LABEL, SINGLES_CREDIT_PERCENT, SINGLES_PAYPAL_MAX_PERCENT } from "../lib/buyTerms";
 import {
   ST_LOUIS_DAY_TRIPS,
@@ -170,6 +171,11 @@ export default function SellStLouisPage() {
         <ul className="gg-collect-trustlist">
           <li>
             <strong>No shipping risk.</strong> Your cards never go in a box or through the mail.
+          </li>
+          <li>
+            <strong>Nothing to haul to a post office.</strong> For{" "}
+            <Link to={BULK_PATH}>heavy boxes of bulk</Link>, skipping postage can be the difference between
+            a sale and a loss.
           </li>
           <li>
             <strong>Small sales welcome.</strong> Around St. Louis we&rsquo;ll meet for a handful of

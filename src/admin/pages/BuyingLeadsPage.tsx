@@ -3,14 +3,17 @@ import { PageHeader } from "../components/layout/PageHeader";
 import { SectionCard } from "../components/ui/Card";
 import { Badge } from "../components/ui/Badge";
 import { Icon } from "../components/ui/Icon";
-import { SearchInput } from "../components/ui/Field";
+import { SearchInput, SelectField } from "../components/ui/Field";
 import { Tabs } from "../components/ui/Nav";
 import { DataTable, type Column } from "../components/ui/DataTable";
 import { TableSkeleton, ErrorState, EmptyState } from "../components/ui/States";
 import { useAsync } from "../hooks/useAsync";
 import { buyingLeadsRepository } from "../repositories/buyingLeads.supabase";
 import { BuyingLeadDetailDrawer } from "./BuyingLeadDetail";
-import { formatDateTime } from "../utils/format";
+import { formatCents, formatDateTime } from "../utils/format";
+import { leadSourceBucket } from "../../store/lib/attribution";
+import { expectedProfitCents } from "../../store/lib/bulkBuying";
+import { LEAD_SORTS, sortLeads, type LeadSort } from "../utils/leadSorts";
 import {
   BUYING_LEAD_STATUS_LABELS,
   BUYING_LEAD_STATUS_TONE,
@@ -19,7 +22,10 @@ import {
 } from "../utils/labels";
 import type { BuyingLeadDetail, BuyingLeadStatus, BuyingLeadSummary } from "../types";
 
-type TabKey = "all" | BuyingLeadStatus | "has_photos" | "has_cards" | "large";
+type TabKey = "all" | BuyingLeadStatus | "has_photos" | "has_cards" | "large" | "bulk";
+
+/** Tabs that aren't a status. */
+const FILTER_TABS: TabKey[] = ["all", "has_photos", "has_cards", "large", "bulk"];
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: "all", label: "All" },
@@ -36,11 +42,14 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: "has_photos", label: "Has photos" },
   { key: "has_cards", label: "Has card list" },
   { key: "large", label: "Large collection" },
+  { key: "bulk", label: "Bulk" },
 ];
 
 export function BuyingLeadsPage({ query }: { query: URLSearchParams }) {
   const [tab, setTab] = useState<TabKey>("all");
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<LeadSort>("newest");
+  const [source, setSource] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(query.get("submission"));
   const [detail, setDetail] = useState<BuyingLeadDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -49,12 +58,13 @@ export function BuyingLeadsPage({ query }: { query: URLSearchParams }) {
   const repoQuery = useMemo(
     () => ({
       search: search.trim() || undefined,
-      status: (["all", "has_photos", "has_cards", "large"] as TabKey[]).includes(tab)
+      status: FILTER_TABS.includes(tab)
         ? "all"
         : (tab as BuyingLeadStatus),
       hasPhotos: tab === "has_photos" ? true : undefined,
       hasCardList: tab === "has_cards" ? true : undefined,
       largeCollection: tab === "large" ? true : undefined,
+      bulk: tab === "bulk" ? true : undefined,
     }),
     [tab, search],
   ) as Parameters<typeof buyingLeadsRepository.list>[0];
@@ -84,7 +94,14 @@ export function BuyingLeadsPage({ query }: { query: URLSearchParams }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const rows = leads.data ?? [];
+  const sources = useMemo(
+    () => [...new Set((leads.data ?? []).map((l) => leadSourceBucket(l.source)))].sort(),
+    [leads.data],
+  );
+  const rows = useMemo(() => {
+    const matching = (leads.data ?? []).filter((l) => !source || leadSourceBucket(l.source) === source);
+    return sortLeads(matching, sort);
+  }, [leads.data, source, sort]);
 
   const columns: Column<BuyingLeadSummary>[] = [
     {
@@ -115,10 +132,21 @@ export function BuyingLeadsPage({ query }: { query: URLSearchParams }) {
       render: (l) => formatDateTime(l.createdAt),
     },
     {
+      key: "source",
+      header: "From",
+      secondary: true,
+      render: (l) => leadSourceBucket(l.source),
+    },
+    {
       key: "cards",
       header: "Cards",
       align: "right",
-      render: (l) => (l.totalCards > 0 ? l.totalCards : "—"),
+      render: (l) =>
+        l.totalCards > 0
+          ? l.totalCards
+          : l.estimatedCardCount
+            ? `~${l.estimatedCardCount.toLocaleString("en-US")}`
+            : "—",
     },
     {
       key: "size",
@@ -132,6 +160,16 @@ export function BuyingLeadsPage({ query }: { query: URLSearchParams }) {
       align: "right",
       secondary: true,
       render: (l) => (l.photoCount > 0 ? l.photoCount : "—"),
+    },
+    {
+      key: "profit",
+      header: "Expected profit",
+      align: "right",
+      secondary: true,
+      render: (l) => {
+        const cents = expectedProfitCents(l);
+        return cents == null ? "—" : formatCents(cents);
+      },
     },
     {
       key: "contact",
@@ -167,6 +205,22 @@ export function BuyingLeadsPage({ query }: { query: URLSearchParams }) {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
+          <SelectField label="Came from" value={source} onChange={(e) => setSource(e.target.value)}>
+            <option value="">Anywhere</option>
+            {/* Keep the picked source listed even when the current tab has none of it. */}
+            {[...new Set([...sources, ...(source ? [source] : [])])].map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </SelectField>
+          <SelectField label="Sort" value={sort} onChange={(e) => setSort(e.target.value as LeadSort)}>
+            {LEAD_SORTS.map((s) => (
+              <option key={s.key} value={s.key}>
+                {s.label}
+              </option>
+            ))}
+          </SelectField>
         </div>
         <Tabs
           ariaLabel="Filter buying leads"

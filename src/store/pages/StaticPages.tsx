@@ -23,6 +23,7 @@ import { REFERRAL_PAGES } from "../../seo/referralPages";
 import { ST_LOUIS_PATH } from "../../seo/sellAreas";
 import { ADVERTISED_TRADE_TERMS } from "../lib/tradeAdvertised";
 import { TRADE_IN_PATH } from "../lib/tradeCenter";
+import { BULK_PATH } from "../lib/bulkBuying";
 import { CREDIT_SUMMARY } from "../lib/buyTerms";
 import { SHIPPING, formatCents, formatCentsShort } from "../lib/money";
 import { PHOTO_REQUEST_MIN_PRICE_LABEL } from "../lib/photoRequestTypes";
@@ -77,7 +78,8 @@ export function HomePage() {
         <h2>Looking to sell your collection?</h2>
         <p>
           From a few valuable singles to an entire Magic collection, Geega Games is always
-          interested in seeing what you have. Ship it from anywhere in the US,{" "}
+          interested in seeing what you have, <Link to={BULK_PATH}>boxes of bulk</Link> included. Ship it
+          from anywhere in the US,{" "}
           <Link to={ST_LOUIS_PATH}>meet up with us in St. Louis</Link>, or — for a collection —
           we&rsquo;ll drive to you, up to about {MAX_DRIVE_HOURS} hours away.
         </p>

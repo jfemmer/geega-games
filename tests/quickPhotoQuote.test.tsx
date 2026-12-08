@@ -10,11 +10,24 @@ vi.mock("../src/supabase", () => ({
   },
 }));
 
+// Seller-form progress tracking (formTracking.ts) reads who is signed in and
+// reports through sendTrackingEvent: a signed-out visitor here, with the
+// reports captured instead of sent.
+const tracked = vi.hoisted(() => [] as Record<string, unknown>[]);
+vi.mock("../src/store/lib/AuthContext", () => ({
+  useAuth: () => ({ user: null, loading: false }),
+}));
+vi.mock("../src/store/lib/pageViews", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/store/lib/pageViews")>();
+  return { ...actual, sendTrackingEvent: (e: Record<string, unknown>) => tracked.push(e) };
+});
+
 const { default: QuickPhotoQuote } = await import("../src/store/components/QuickPhotoQuote");
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  tracked.length = 0;
 });
 
 type User = ReturnType<typeof userEvent.setup>;
@@ -134,6 +147,9 @@ describe("QuickPhotoQuote", () => {
     await user.click(screen.getByRole("button", { name: "Get my free offer" }));
 
     expect(await screen.findByText("GG-S-100042")).toBeInTheDocument();
+    // Progress tracking recorded this start as sent — with no names, email or notes in it.
+    expect(tracked.at(-1)).toMatchObject({ t: "f", f: "quick_quote", s: 2, ok: true });
+    expect(JSON.stringify(tracked)).not.toMatch(/@example\.com/);
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, { body: string }];
     expect(url).toBe("/api/sell/submit");
     expect(JSON.parse(init.body)).toMatchObject({
@@ -175,5 +191,56 @@ describe("QuickPhotoQuote", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Too many submissions. Please try again later.");
     expect(screen.getByLabelText("First name")).toHaveValue("Jordan");
     expect(screen.getByRole("button", { name: "Get my free offer" })).toBeEnabled();
+  });
+
+  it("starts from what the page already knows", async () => {
+    render(<QuickPhotoQuote defaultTypes={["bulk_cards"]} defaultCards={12000} />);
+    expect(screen.getByRole("checkbox", { name: "Bulk (boxes of commons)" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "10,000+ cards" })).toBeChecked();
+    expect(screen.getByLabelText(/roughly how many/i)).toHaveValue("12,000");
+    // A different size means the calculator's count was wrong.
+    await userEvent.setup().click(screen.getByRole("radio", { name: "Under 100 cards" }));
+    expect(screen.queryByLabelText(/roughly how many/i)).not.toBeInTheDocument();
+  });
+
+  it("only asks how many for the biggest collections", async () => {
+    const user = userEvent.setup();
+    render(<QuickPhotoQuote />);
+    expect(screen.queryByLabelText(/roughly how many/i)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "10,000+ cards" }));
+    expect(screen.getByLabelText(/roughly how many/i)).toBeInTheDocument();
+  });
+
+  it("sends the optional details when they're given, without needing a note or photos", async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, referenceNumber: "GG-S-100043" }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    render(<QuickPhotoQuote defaultTypes={["bulk_cards"]} />);
+    await user.click(screen.getByRole("radio", { name: "10,000+ cards" }));
+    await user.type(screen.getByLabelText(/roughly how many/i), "40,000");
+    await user.click(screen.getByText("Add more detail (optional)"));
+    await user.click(screen.getByRole("checkbox", { name: "1990s" }));
+    await user.click(screen.getByRole("radio", { name: "Unsorted" }));
+    await user.type(screen.getByLabelText(/have a price in mind/i), "$250");
+    await user.click(screen.getByRole("button", { name: /next: where to send your offer/i }));
+    await fillContact(user);
+    await user.click(screen.getByRole("checkbox", { name: /i confirm that i own/i }));
+    await user.click(screen.getByRole("button", { name: "Get my free offer" }));
+    expect(await screen.findByText("GG-S-100043")).toBeInTheDocument();
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, { body: string }];
+    expect(JSON.parse(init.body).collection).toMatchObject({
+      collectionTypes: ["bulk_cards"],
+      collectionEras: ["1990s"],
+      estimatedCardCount: 40000,
+      sortedState: "unsorted",
+      askingPriceCents: 25000,
+      notes: "",
+    });
+    // What was typed stays out of the progress records.
+    expect(JSON.stringify(tracked)).not.toMatch(/40,000|250/);
   });
 });

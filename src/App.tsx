@@ -18,6 +18,7 @@ import { lazyPage, type LazyPage } from "./store/lib/lazyPage";
 import { FOR_STORES_PATH, REFERRAL_PARTNERS_PATH, SELL_HUB_PATH } from "./store/lib/partnerTypes";
 import { REFERRAL_PAGES } from "./seo/referralPages";
 import { ST_LOUIS_PATH } from "./seo/sellAreas";
+import { BULK_CALCULATOR_PATH, BULK_PATH } from "./store/lib/bulkBuying";
 import { TRADE_PATH } from "./store/lib/trades";
 import { TRADE_CENTER_PATH, TRADE_IN_PATH } from "./store/lib/tradeCenter";
 
@@ -95,6 +96,11 @@ const SellCollectionPage = lazyPage(
 const SellStLouisPage = lazyPage(
   () => import("./store/pages/SellStLouisPage"),
   "src/store/pages/SellStLouisPage.tsx",
+);
+const SellBulkPage = lazyPage(() => import("./store/pages/SellBulkPage"), "src/store/pages/SellBulkPage.tsx");
+const BulkCalculatorPage = lazyPage(
+  () => import("./store/pages/BulkCalculatorPage"),
+  "src/store/pages/BulkCalculatorPage.tsx",
 );
 const SellAreaPage = lazyPage(() => import("./store/pages/SellAreaPage"), "src/store/pages/SellAreaPage.tsx");
 const GuidePage = lazyPage(
@@ -189,6 +195,8 @@ const ALL_PAGES: LazyPage<never>[] = [
   SellPage,
   SellCollectionPage,
   SellStLouisPage,
+  SellBulkPage,
+  BulkCalculatorPage,
   SellAreaPage,
   GuidePage,
   GuidesIndexPage,
@@ -238,6 +246,8 @@ function routeFor(path: string): ReactElement {
   if (path === TRADE_IN_PATH) return <TradeInPage />;
   if (path === "/sell") return <SellPage />;
   if (path === "/sell-my-collection") return <SellCollectionPage />;
+  if (path === BULK_PATH) return <SellBulkPage />;
+  if (path === BULK_CALCULATOR_PATH) return <BulkCalculatorPage />;
   if (path === ST_LOUIS_PATH) return <SellStLouisPage />;
   const areaMatch = matchRoute("/sell-magic-cards/:slug", path);
   if (areaMatch) return <SellAreaPage slug={areaMatch.slug} />;

@@ -3,19 +3,25 @@ import { OFFER_REPLY_HOURS } from "../lib/buyTerms";
 import { CollectionPhotoUpload, MAX_PHOTO_BYTES } from "./sell/CollectionPhotoUpload";
 import { submitSellForm, uploadSellPhoto } from "../lib/sellApi";
 import { rememberClaim } from "../lib/guestClaims";
+import { OVERALL_CONDITIONS, SORTED_STATES, collectionSizeFor, parseCardCount } from "../lib/bulkBuying";
+import { parseDollarsToCents } from "../lib/sortingService";
 import {
   SELL_COLLECTION_SIZE_OPTIONS,
+  SELL_ERA_OPTIONS,
   emptyCollection,
   newLocalId,
   type SellContactInfo,
   type SellPhoto,
 } from "../lib/sellTypes";
 import { MAGIC_PARTNER_CONSENT_LABEL } from "../lib/partnerTypes";
+import { useFormTracking } from "../lib/formTracking";
 
 // "Get a free offer" for Magic sellers, in two short steps — the way most
 // collection buyers quote now (seller research, 2026-09-25):
 //   1. What you have: a few taps (what kind of cards, roughly how many, meet
-//      up or ship) and an optional note. No personal details yet.
+//      up or ship) and an optional note. No personal details yet. Anything
+//      that only helps us price a big lot (age, sorted or not, condition,
+//      asking price) is folded away under "Add more detail".
 //   2. Where to send the offer: photos (optional, for a faster offer) and
 //      contact details.
 // It creates a normal Sell Your Cards submission through /api/sell/submit
@@ -56,11 +62,30 @@ function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 }
 
-export default function QuickPhotoQuote({ defaultHandoff = "not_sure" }: { defaultHandoff?: Handoff }) {
+/** The size choice that's worth a follow-up: 12,000 and 120,000 are very different trips. */
+const BIGGEST_SIZE = "10000_plus";
+
+export default function QuickPhotoQuote({
+  defaultHandoff = "not_sure",
+  defaultTypes = [],
+  defaultCards = null,
+}: {
+  defaultHandoff?: Handoff;
+  /** Ticked to start with, e.g. ["bulk_cards"] on the bulk page. */
+  defaultTypes?: string[];
+  /** A rough count the seller already worked out (the bulk calculator). */
+  defaultCards?: number | null;
+}) {
   const [draftId] = useState(newLocalId);
   const [step, setStep] = useState<1 | 2>(1);
-  const [types, setTypes] = useState<string[]>([]);
-  const [size, setSize] = useState("");
+  const [types, setTypes] = useState<string[]>(defaultTypes);
+  const [size, setSize] = useState(() => (defaultCards ? collectionSizeFor(defaultCards) : ""));
+  const [cardCount, setCardCount] = useState(() => (defaultCards ? defaultCards.toLocaleString("en-US") : ""));
+  const [eras, setEras] = useState<string[]>([]);
+  const [sortedState, setSortedState] = useState("");
+  const [condition, setCondition] = useState("");
+  const [valuable, setValuable] = useState("");
+  const [askingPrice, setAskingPrice] = useState("");
   const [photos, setPhotos] = useState<SellPhoto[]>([]);
   const [description, setDescription] = useState("");
   const [firstName, setFirstName] = useState("");
@@ -79,6 +104,18 @@ export default function QuickPhotoQuote({ defaultHandoff = "not_sure" }: { defau
   const doneRef = useRef<HTMLDivElement>(null);
   const stepRef = useRef<HTMLHeadingElement>(null);
   const movedStep = useRef(false);
+  // Where people stop (admin Overview → Seller forms). Photos that failed
+  // to upload don't count as added.
+  const tracking = useFormTracking("quick_quote", {
+    step,
+    photos: photos.filter((p) => p.status !== "error").length,
+  });
+
+  /** Shows an error message, and records that this form showed it. */
+  function fail(message: string) {
+    setError(message);
+    tracking.error(message);
+  }
 
   // Moving between the steps puts focus (and a screen reader) on the new step.
   useEffect(() => {
@@ -96,10 +133,17 @@ export default function QuickPhotoQuote({ defaultHandoff = "not_sure" }: { defau
     setTypes((current) => (current.includes(value) ? current.filter((t) => t !== value) : [...current, value]));
   }
 
+  function pickSize(value: string) {
+    setSize(value);
+    // A count from the calculator no longer fits a different size.
+    const count = parseCardCount(cardCount);
+    if (count !== null && collectionSizeFor(count) !== value) setCardCount("");
+  }
+
   function next(e: React.FormEvent) {
     e.preventDefault();
     if (types.length === 0 && !description.trim()) {
-      return setError("Tell us what kind of cards you have, or add a short note.");
+      return fail("Tell us what kind of cards you have, or add a short note.");
     }
     goTo(2);
   }
@@ -172,20 +216,21 @@ export default function QuickPhotoQuote({ defaultHandoff = "not_sure" }: { defau
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    tracking.attempt();
     const uploaded = photos.filter((p) => p.status === "uploaded" && p.uploadedPath);
     if (types.length === 0 && !description.trim() && uploaded.length === 0) {
-      return setError("Tell us what kind of cards you have, add a short note, or add a few photos.");
+      return fail("Tell us what kind of cards you have, add a short note, or add a few photos.");
     }
     if (photos.some((p) => p.status === "uploading" || p.status === "pending")) {
-      return setError("Your photos are still uploading — give it a moment and try again.");
+      return fail("Your photos are still uploading — give it a moment and try again.");
     }
     if (!firstName.trim() || !lastName.trim() || !isValidEmail(email)) {
-      return setError("Please enter your first name, last name and a valid email address.");
+      return fail("Please enter your first name, last name and a valid email address.");
     }
     if (contactMethod !== "email" && !phone.trim()) {
-      return setError("Please add a phone number, or choose email as your contact method.");
+      return fail("Please add a phone number, or choose email as your contact method.");
     }
-    if (!agreed) return setError("Please confirm you own or are authorized to sell these items.");
+    if (!agreed) return fail("Please confirm you own or are authorized to sell these items.");
 
     setSubmitting(true);
     try {
@@ -203,7 +248,18 @@ export default function QuickPhotoQuote({ defaultHandoff = "not_sure" }: { defau
           zip,
           transactionPreference: handoff,
         },
-        collection: { ...emptyCollection(), collectionTypes: types, collectionSize: size, notes: description },
+        collection: {
+          ...emptyCollection(),
+          collectionTypes: types,
+          collectionSize: size,
+          collectionEras: eras,
+          valuableCardsNotes: valuable,
+          notes: description,
+          estimatedCardCount: parseCardCount(cardCount),
+          sortedState: sortedState || null,
+          overallCondition: condition || null,
+          askingPriceCents: parseDollarsToCents(askingPrice),
+        },
         cards: [],
         photos: uploaded.map((p) => ({ path: p.uploadedPath!, originalFilename: p.originalFilename })),
         agreedToTerms: agreed,
@@ -211,12 +267,13 @@ export default function QuickPhotoQuote({ defaultHandoff = "not_sure" }: { defau
         partnerConsent,
       });
       if (!res.ok) throw new Error(res.message);
+      tracking.sent();
       if (res.claim) rememberClaim({ kind: "sell", id: res.claim.id, token: res.claim.token });
       photos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
       setPhotos([]);
       setReferenceNumber(res.referenceNumber ?? "");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+      fail(err instanceof Error ? err.message : "Something went wrong. Please try again.");
     } finally {
       setSubmitting(false);
     }
@@ -257,7 +314,13 @@ export default function QuickPhotoQuote({ defaultHandoff = "not_sure" }: { defau
 
   if (step === 1) {
     return (
-      <form className="gg-referral-form gg-qq" onSubmit={next} noValidate aria-labelledby="qq-step-title">
+      <form
+        className="gg-referral-form gg-qq"
+        onSubmit={next}
+        noValidate
+        aria-labelledby="qq-step-title"
+        {...tracking.fieldEvents}
+      >
         <p className="gg-qq__step">Step 1 of 2</p>
         <h3 id="qq-step-title" className="gg-qq__title" ref={stepRef} tabIndex={-1}>
           What are you selling?
@@ -280,12 +343,26 @@ export default function QuickPhotoQuote({ defaultHandoff = "not_sure" }: { defau
           <div className="gg-qq__chips">
             {SELL_COLLECTION_SIZE_OPTIONS.map((o) => (
               <label key={o.value} className={size === o.value ? "gg-qq__chip gg-qq__chip--on" : "gg-qq__chip"}>
-                <input type="radio" name="qq-size" checked={size === o.value} onChange={() => setSize(o.value)} />
+                <input type="radio" name="qq-size" checked={size === o.value} onChange={() => pickSize(o.value)} />
                 {o.label}
               </label>
             ))}
           </div>
         </fieldset>
+
+        {(size === BIGGEST_SIZE || cardCount !== "") && (
+          <div className="gg-field">
+            <label htmlFor="qq-count">Roughly how many? (optional)</label>
+            <input
+              id="qq-count"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="e.g. 40,000"
+              value={cardCount}
+              onChange={(e) => setCardCount(e.target.value)}
+            />
+          </div>
+        )}
 
         <fieldset className="gg-qq__group">
           <legend>Meet up or ship?</legend>
@@ -311,6 +388,82 @@ export default function QuickPhotoQuote({ defaultHandoff = "not_sure" }: { defau
           />
         </div>
 
+        <details className="gg-qq__more">
+          <summary>Add more detail (optional)</summary>
+          <div className="gg-qq__more-body">
+            <fieldset className="gg-qq__group">
+              <legend>How old are they, roughly?</legend>
+              <div className="gg-qq__chips">
+                {SELL_ERA_OPTIONS.map((o) => (
+                  <label key={o.value} className={eras.includes(o.value) ? "gg-qq__chip gg-qq__chip--on" : "gg-qq__chip"}>
+                    <input
+                      type="checkbox"
+                      checked={eras.includes(o.value)}
+                      onChange={() =>
+                        setEras((cur) => (cur.includes(o.value) ? cur.filter((v) => v !== o.value) : [...cur, o.value]))
+                      }
+                    />
+                    {o.label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <fieldset className="gg-qq__group">
+              <legend>Are they sorted?</legend>
+              <div className="gg-qq__chips">
+                {SORTED_STATES.map((o) => (
+                  <label key={o.value} className={sortedState === o.value ? "gg-qq__chip gg-qq__chip--on" : "gg-qq__chip"}>
+                    <input
+                      type="radio"
+                      name="qq-sorted"
+                      checked={sortedState === o.value}
+                      onChange={() => setSortedState(o.value)}
+                    />
+                    {o.label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <fieldset className="gg-qq__group">
+              <legend>What shape are they in?</legend>
+              <div className="gg-qq__chips">
+                {OVERALL_CONDITIONS.map((o) => (
+                  <label key={o.value} className={condition === o.value ? "gg-qq__chip gg-qq__chip--on" : "gg-qq__chip"}>
+                    <input
+                      type="radio"
+                      name="qq-condition"
+                      checked={condition === o.value}
+                      onChange={() => setCondition(o.value)}
+                    />
+                    {o.label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <div className="gg-field">
+              <label htmlFor="qq-valuable">Any cards you think are valuable?</label>
+              <input
+                id="qq-valuable"
+                maxLength={2000}
+                placeholder="e.g. a Sol Ring, some old dual lands"
+                value={valuable}
+                onChange={(e) => setValuable(e.target.value)}
+              />
+            </div>
+            <div className="gg-field">
+              <label htmlFor="qq-asking">Have a price in mind? ($)</label>
+              <input
+                id="qq-asking"
+                inputMode="decimal"
+                autoComplete="off"
+                placeholder="Leave blank if you don't"
+                value={askingPrice}
+                onChange={(e) => setAskingPrice(e.target.value)}
+              />
+            </div>
+          </div>
+        </details>
+
         {error && (
           <p className="gg-alert gg-alert-error" role="alert">
             {error}
@@ -326,7 +479,13 @@ export default function QuickPhotoQuote({ defaultHandoff = "not_sure" }: { defau
   }
 
   return (
-    <form className="gg-referral-form gg-qq" onSubmit={submit} noValidate aria-labelledby="qq-step-title">
+    <form
+      className="gg-referral-form gg-qq"
+      onSubmit={submit}
+      noValidate
+      aria-labelledby="qq-step-title"
+      {...tracking.fieldEvents}
+    >
       <p className="gg-qq__step">Step 2 of 2</p>
       <h3 id="qq-step-title" className="gg-qq__title" ref={stepRef} tabIndex={-1}>
         Where should we send your offer?

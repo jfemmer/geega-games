@@ -123,6 +123,36 @@ describe("PATCH /api/admin/sell-submissions/:id — staff-only", () => {
   });
 });
 
+describe("deal numbers", () => {
+  const patch = async (body: Record<string, unknown>) => {
+    state.user = { id: "u1", app_metadata: { role: "staff" } };
+    const { req, res } = makeReqRes(body, { authorization: "Bearer sometoken" });
+    await handler(req as never, res as never);
+    return res;
+  };
+
+  it("saves what a deal cost and earned, and clears a blank one", async () => {
+    expect((await patch({ acquisitionCostCents: 2500, expectedResaleCents: 60000, realizedRevenueCents: null })).statusCode).toBe(200);
+    expect(state.updated).toEqual({ acquisition_cost_cents: 2500, expected_resale_cents: 60000, realized_revenue_cents: null });
+  });
+
+  it.each([{ acquisitionCostCents: -1 }, { expectedResaleCents: 1.5 }, { realizedRevenueCents: "60" }])(
+    "refuses %j",
+    async (body) => {
+      expect((await patch(body)).statusCode).toBe(400);
+      expect(state.updated).toBeNull();
+    },
+  );
+
+  it("are staff-only like everything else", async () => {
+    state.user = { id: "u1", app_metadata: { role: "customer" } };
+    const { req, res } = makeReqRes({ expectedResaleCents: 1 }, { authorization: "Bearer sometoken" });
+    await handler(req as never, res as never);
+    expect(res.statusCode).toBe(403);
+    expect(state.updated).toBeNull();
+  });
+});
+
 describe("POST /api/admin/sell-submissions/:id/send-offer — staff-only", () => {
   it("rejects a request with no Authorization header", async () => {
     const { req, res } = makeReqRes({ offerValueCents: 35000 }, {}, "POST");

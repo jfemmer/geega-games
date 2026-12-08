@@ -2489,6 +2489,66 @@ export type Database = {
         }
         Relationships: []
       }
+      site_form_sessions: {
+        Row: {
+          city: string | null
+          country: string | null
+          device: string
+          form: string
+          furthest_step: number
+          furthest_step_label: string | null
+          id: string
+          last_error: string | null
+          last_field: string | null
+          path: string
+          photos: number
+          region: string | null
+          started_at: string
+          submit_attempts: number
+          submitted_at: string | null
+          updated_at: string
+          visitor_hash: string
+        }
+        Insert: {
+          city?: string | null
+          country?: string | null
+          device: string
+          form: string
+          furthest_step?: number
+          furthest_step_label?: string | null
+          id: string
+          last_error?: string | null
+          last_field?: string | null
+          path: string
+          photos?: number
+          region?: string | null
+          started_at?: string
+          submit_attempts?: number
+          submitted_at?: string | null
+          updated_at?: string
+          visitor_hash: string
+        }
+        Update: {
+          city?: string | null
+          country?: string | null
+          device?: string
+          form?: string
+          furthest_step?: number
+          furthest_step_label?: string | null
+          id?: string
+          last_error?: string | null
+          last_field?: string | null
+          path?: string
+          photos?: number
+          region?: string | null
+          started_at?: string
+          submit_attempts?: number
+          submitted_at?: string | null
+          updated_at?: string
+          visitor_hash?: string
+        }
+        Relationships: []
+      }
       site_searches: {
         Row: {
           deals: boolean
@@ -4320,8 +4380,66 @@ export type Database = {
           },
         ]
       }
+      bulk_buy_rates: {
+        Row: {
+          active: boolean
+          category: string
+          rate_per_thousand_cents: number | null
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          active?: boolean
+          category: string
+          rate_per_thousand_cents?: number | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          active?: boolean
+          category?: string
+          rate_per_thousand_cents?: number | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
+      bulk_buy_settings: {
+        Row: {
+          estimator_enabled: boolean
+          id: boolean
+          minimum_cards: number | null
+          shipping_note: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          estimator_enabled?: boolean
+          id?: boolean
+          minimum_cards?: number | null
+          shipping_note?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          estimator_enabled?: boolean
+          id?: boolean
+          minimum_cards?: number | null
+          shipping_note?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       sell_submissions: {
         Row: {
+          estimated_card_count: number | null
+          sorted_state: string | null
+          overall_condition: string | null
+          asking_price_cents: number | null
+          expected_resale_cents: number | null
+          acquisition_cost_cents: number | null
+          realized_revenue_cents: number | null
           city: string | null
           closed_at: string | null
           collection_eras: string[]
@@ -4378,6 +4496,13 @@ export type Database = {
           partner_consent_at: string | null
         }
         Insert: {
+          estimated_card_count?: number | null
+          sorted_state?: string | null
+          overall_condition?: string | null
+          asking_price_cents?: number | null
+          expected_resale_cents?: number | null
+          acquisition_cost_cents?: number | null
+          realized_revenue_cents?: number | null
           city?: string | null
           closed_at?: string | null
           collection_eras?: string[]
@@ -4434,6 +4559,13 @@ export type Database = {
           partner_consent_at?: string | null
         }
         Update: {
+          estimated_card_count?: number | null
+          sorted_state?: string | null
+          overall_condition?: string | null
+          asking_price_cents?: number | null
+          expected_resale_cents?: number | null
+          acquisition_cost_cents?: number | null
+          realized_revenue_cents?: number | null
           city?: string | null
           closed_at?: string | null
           collection_eras?: string[]
@@ -7018,9 +7150,33 @@ export type Database = {
         Args: { p_order_id: string; p_reason?: string }
         Returns: undefined
       }
+      admin_form_funnel: {
+        Args: { p_range?: string }
+        Returns: Json
+      }
       admin_site_traffic: {
         Args: { p_range?: string }
         Returns: Json
+      }
+      record_form_session: {
+        Args: {
+          p_attempts: number
+          p_city: string | null
+          p_country: string | null
+          p_device: string
+          p_error: string | null
+          p_field: string | null
+          p_form: string
+          p_id: string
+          p_path: string
+          p_photos: number
+          p_region: string | null
+          p_step: number
+          p_step_label: string | null
+          p_submitted: boolean
+          p_visitor_hash: string
+        }
+        Returns: undefined
       }
       site_visitor_counts: {
         Args: { p_end: string; p_start: string }
@@ -7221,6 +7377,8 @@ export type Database = {
         }
         Returns: undefined
       }
+      admin_sell_visits: { Args: { p_days?: number }; Returns: Json }
+      bulk_buy_public: { Args: never; Returns: Json }
       my_sell_submissions: {
         Args: never
         Returns: {

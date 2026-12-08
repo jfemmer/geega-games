@@ -10,6 +10,7 @@
 
 import type { ReferralLeadStatus } from "../../store/lib/referralTypes.js";
 import type { LeadSourceFields } from "../../store/lib/attribution.js";
+import type { TrackedForm } from "../../store/lib/formSteps.js";
 import type {
   CheckinAnswer,
   FeeStatus,
@@ -965,6 +966,56 @@ export interface SiteTraffic {
   campaigns: SiteCampaign[];
 }
 
+/** Seller form progress (admin Overview → Seller forms): how far each form start got. */
+export type SellerFormKind = TrackedForm;
+
+export interface FormFunnel {
+  form: SellerFormKind;
+  /** Form starts: someone tapped or typed in a field, or pressed Next. */
+  started: number;
+  /** Starts that pressed the send button at least once. */
+  attempted: number;
+  /** Starts that went through. */
+  sent: number;
+  /** How many starts got no further than each step (1-based). */
+  stoppedAt: { step: number; sessions: number }[];
+}
+
+export interface FormPageStarts {
+  form: SellerFormKind;
+  path: string;
+  started: number;
+  sent: number;
+}
+
+export interface FormStart {
+  id: string;
+  form: SellerFormKind;
+  path: string;
+  startedAt: string;
+  updatedAt: string;
+  device: "mobile" | "tablet" | "desktop";
+  city: string | null;
+  region: string | null;
+  country: string | null;
+  furthestStep: number;
+  furthestStepLabel: string | null;
+  /** The last field they tapped or typed in (its name, never its value). */
+  lastField: string | null;
+  photos: number;
+  submitAttempts: number;
+  /** The last error message the form showed them. */
+  lastError: string | null;
+  sent: boolean;
+}
+
+export interface SellerFormProgress {
+  forms: FormFunnel[];
+  pages: FormPageStarts[];
+  /** The 50 latest form starts, newest first. */
+  recent: FormStart[];
+}
+
 export interface SiteSearch {
   /** Lower-cased, as typed. */
   query: string;
@@ -1282,6 +1333,18 @@ export interface BuyingLeadSummary {
   priority: BuyingLeadPriority;
   favorited: boolean;
   estimatedValueCents: number | null;
+  collectionTypes: string[];
+  /** The seller's own rough count, when they gave one. */
+  estimatedCardCount: number | null;
+  /** The offer's PayPal amount. */
+  offerValueCents: number | null;
+  purchaseAmountCents: number | null;
+  /** Staff's deal numbers (src/store/lib/bulkBuying.ts): gas and postage, expected resale, revenue so far. */
+  acquisitionCostCents: number | null;
+  expectedResaleCents: number | null;
+  realizedRevenueCents: number | null;
+  /** Where the seller came from: tagged link, referral code, first page, what they said. */
+  source: LeadSourceFields;
 }
 
 export interface BuyingLeadCard {
@@ -1316,15 +1379,16 @@ export interface BuyingLeadPhoto {
 
 export interface BuyingLeadDetail extends BuyingLeadSummary {
   userId: string | null;
-  collectionTypes: string[];
   collectionEras: string[];
+  /** "Are they sorted?", overall condition and asking price, when the seller said. */
+  sortedState: string | null;
+  overallCondition: string | null;
+  askingPriceCents: number | null;
   timeline: string | null;
   valuableCardsNotes: string | null;
   notes: string | null;
   internalNotes: string | null;
   referralSource: string | null;
-  /** The offer's PayPal amount. */
-  offerValueCents: number | null;
   /** The store-credit amount sent with the offer; null on offers sent before 2026-11-02 (credit = PayPal + bonus). */
   creditOfferCents: number | null;
   /** When staff actually sent offerValueCents to the seller via Send Offer. Null means it's still just a private note. */
@@ -1340,15 +1404,12 @@ export interface BuyingLeadDetail extends BuyingLeadSummary {
   /** Store credit actually issued (set when the lead is marked completed). */
   storeCreditCents: number | null;
   storeCreditIssuedAt: string | null;
-  purchaseAmountCents: number | null;
   contactedAt: string | null;
   closedAt: string | null;
   cards: BuyingLeadCard[];
   photos: BuyingLeadPhoto[];
   /** The seller ticked "if Geega Games passes, share it with a partner store". Null: never send it on. */
   partnerConsentAt: string | null;
-  /** Where the seller came from: tagged link, referral code, first page, what they said. */
-  source: LeadSourceFields;
 }
 
 export interface BuyingLeadsQuery {
@@ -1357,6 +1418,8 @@ export interface BuyingLeadsQuery {
   hasPhotos?: boolean;
   hasCardList?: boolean;
   largeCollection?: boolean;
+  /** Said they have bulk. */
+  bulk?: boolean;
 }
 /* ------------------------------------------------------------------ *
  * Partner Leads — Pokémon / One Piece / video game sellers who asked to
