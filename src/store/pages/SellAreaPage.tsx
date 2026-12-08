@@ -16,6 +16,7 @@ import {
   TradeInCallout,
   WhatWeBuySection,
 } from "../components/SellLandingSections";
+import QuickPhotoQuote from "../components/QuickPhotoQuote";
 import {
   SELL_AREAS,
   ST_LOUIS_PATH,
@@ -94,9 +95,9 @@ function SellArea({ area }: { area: SellArea }) {
         </p>
         <CreditBonusBadge />
         <div className="gg-collect-hero-actions">
-          <Link to={sellFormPath("local")} className="gg-btn">
-            Set up a meetup
-          </Link>
+          <a href="#quick-quote" className="gg-btn">
+            Get my free offer
+          </a>
           <Link to={sellFormPath("ship")} className="gg-btn gg-btn-ghost">
             Ship instead
           </Link>
@@ -125,6 +126,18 @@ function SellArea({ area }: { area: SellArea }) {
         <p className="gg-collect-lead">
           <strong>Also covering:</strong> {area.alsoServing.join(" · ")}
         </p>
+      </section>
+
+      <section className="gg-collect-section" id="quick-quote">
+        <h2>Get a free offer in {city}</h2>
+        <p className="gg-collect-lead">
+          Tell us what you have in a few taps and add photos if you like. We&rsquo;ll reply with an offer
+          or a few questions, then plan the trip. Rather list each card?{" "}
+          <Link to={sellFormPath("local")}>Use the full form</Link>.
+        </p>
+        <div className="gg-referral-card">
+          <QuickPhotoQuote defaultHandoff="local" />
+        </div>
       </section>
 
       <section className="gg-collect-section">
@@ -187,7 +200,7 @@ function SellArea({ area }: { area: SellArea }) {
         and where in the area we meet.
       </p>
 
-      <StickySellCta label="Set up a meetup" to={sellFormPath("local")} />
+      <StickySellCta label="Get my free offer" to="#quick-quote" targetId="quick-quote" />
     </div>
   );
 }

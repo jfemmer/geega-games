@@ -24,6 +24,8 @@ export interface GuideMeta {
   description: string;
   /** One or two sentences for the /guides index. */
   summary: string;
+  /** About selling bulk: listed on /sell-bulk-mtg-cards, and ends by pointing there. */
+  bulk?: boolean;
   /** ISO dates (YYYY-MM-DD). */
   published: string;
   updated: string;
@@ -70,13 +72,66 @@ export const GUIDES: GuideMeta[] = [
     slug: "how-to-sell-bulk-magic-cards",
     topic: "mtg",
     heading: "How to sell bulk Magic: The Gathering cards",
-    title: "How to Sell Bulk Magic Cards (MTG Bulk Guide) | Geega Games",
+    title: "How to Sell Bulk Magic Cards, and What to Do With the Rest | Geega Games",
     description:
-      "What counts as bulk in Magic: The Gathering, which commons and uncommons are worth pulling first, how to count and ship bulk, and the easiest ways to sell it.",
+      "What counts as bulk in Magic: The Gathering, which cards to pull out first, five ways to sell it compared, and what to do with thousands of cards nobody wants to buy.",
     summary:
-      "What \"bulk\" means, the cards worth pulling out before you sell it by the thousand, and how to count, pack and ship a big box of commons.",
+      "What \"bulk\" means, the cards worth pulling out first, the ways to sell it, and what to do with the ones nobody will pay for.",
     published: "2026-09-25",
-    updated: "2026-09-25",
+    updated: "2026-12-08",
+    bulk: true,
+  },
+  {
+    slug: "how-much-are-bulk-magic-cards-worth",
+    topic: "mtg",
+    heading: "How much are bulk Magic cards worth?",
+    title: "How Much Are Bulk Magic Cards Worth? (2026 Prices) | Geega Games",
+    description:
+      "What buyers pay per 1,000 bulk Magic: The Gathering cards, checked December 2026, what 1,000 to 50,000 cards come to, and what makes one box worth far more than another.",
+    summary:
+      "What buyers really pay per thousand, what your boxes come to, the small print on posted rates, and what lifts a box above bulk.",
+    published: "2026-12-08",
+    updated: "2026-12-08",
+    bulk: true,
+  },
+  {
+    slug: "should-you-sort-magic-cards-before-selling",
+    topic: "mtg",
+    heading: "Should you sort your Magic cards before selling them?",
+    title: "Should You Sort Magic Cards Before Selling? | Geega Games",
+    description:
+      "Sorting thousands of Magic cards usually pays a few dollars an hour. How to work out if it's worth it, the 20-minute sort that is, and when a buyer really needs it done.",
+    summary:
+      "Usually not. How to work out what sorting pays you per hour, the 20-minute version that's worth doing, and when it does matter.",
+    published: "2026-12-08",
+    updated: "2026-12-08",
+    bulk: true,
+  },
+  {
+    slug: "how-to-ship-bulk-magic-cards",
+    topic: "mtg",
+    heading: "How to ship bulk Magic cards without losing money on it",
+    title: "How to Ship Bulk Magic Cards (Without Losing Money) | Geega Games",
+    description:
+      "Bulk Magic cards are heavy and cheap, so postage can eat the sale. How to check if it's worth mailing, why not to use Media Mail, and how to pack thousands of cards.",
+    summary:
+      "How to check whether it's worth mailing at all, why Media Mail is a mistake, and how to pack thousands of cards so they arrive flat.",
+    published: "2026-12-08",
+    updated: "2026-12-08",
+    bulk: true,
+  },
+  {
+    slug: "magic-cards-from-storage-units-and-estate-sales",
+    topic: "mtg",
+    heading: "Found Magic cards in a storage unit or estate sale?",
+    title: "Magic Cards in a Storage Unit or Estate Sale: What to Do | Geega Games",
+    description:
+      "Found Magic: The Gathering cards in a storage unit, estate sale or cleanout? A ten-minute check for value, the mistake that costs the most, and how to sell the whole lot.",
+    summary:
+      "For storage unit buyers, estate sale companies and cleanout crews: a ten-minute check, the costliest mistake, and how to sell it all at once.",
+    published: "2026-12-08",
+    updated: "2026-12-08",
+    bulk: true,
   },
   {
     slug: "fair-offer-for-magic-cards",
@@ -154,6 +209,11 @@ export const GUIDES: GuideMeta[] = [
 
 export function guidesFor(topic: GuideTopic): GuideMeta[] {
   return GUIDES.filter((g) => g.topic === topic);
+}
+
+/** The guides about selling bulk, for the bulk landing page. */
+export function bulkGuides(): GuideMeta[] {
+  return GUIDES.filter((g) => g.bulk);
 }
 
 export function findGuide(slug: string): GuideMeta | undefined {

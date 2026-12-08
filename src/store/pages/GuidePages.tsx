@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Link } from "../lib/router";
 import { useSEO } from "../lib/useSEO";
 import { NotFoundPage } from "./StaticPages";
+import { BulkWorthGuide, ShipBulkGuide, SortFirstGuide, StorageUnitGuide } from "./BulkGuides";
 import {
   CREDIT_MIN_LABEL,
   OFFER_REPLY_HOURS,
@@ -14,6 +15,7 @@ import { TRADE_IN_PATH } from "../lib/tradeCenter";
 import { moneyShort } from "../lib/tradeShipping";
 import { GUIDES, findGuide, guidePath, type GuideMeta, type GuideTopic } from "../../seo/guides";
 import { REFERRAL_PAGES } from "../../seo/referralPages";
+import { BULK_CALCULATOR_PATH, BULK_PATH } from "../lib/bulkBuying";
 import { SELL_HUB_PATH } from "../lib/partnerTypes";
 import { ST_LOUIS_PATH, ST_LOUIS_SAFE_SPOTS, sellFormPath } from "../../seo/sellAreas";
 import { MAX_DRIVE_HOURS, ORGANIZATION_ID, absoluteUrl, breadcrumbJsonLd } from "../../seo/site";
@@ -38,7 +40,22 @@ const TOPIC_HEADINGS: Record<GuideTopic, string> = {
 };
 
 /** The end-of-article pitch, matched to who actually buys that category. */
-function GuideCta({ topic }: { topic: GuideTopic }) {
+function GuideCta({ guide }: { guide: GuideMeta }) {
+  const { topic } = guide;
+  if (guide.bulk) {
+    return (
+      <aside className="gg-collect-cta">
+        <h2>Got boxes to clear out?</h2>
+        <p>
+          We buy bulk Magic cards, sorted or not. Send a rough count and a few photos, and get a free
+          offer within {OFFER_REPLY_HOURS} hours.
+        </p>
+        <Link to={BULK_PATH} className="gg-btn">
+          Sell bulk Magic cards
+        </Link>
+      </aside>
+    );
+  }
   if (topic === "st_louis") {
     return (
       <aside className="gg-collect-cta">
@@ -194,7 +211,7 @@ function GuideLayout({ guide, children }: { guide: GuideMeta; children: ReactNod
           By Geega Games · Updated <time dateTime={guide.updated}>{formatDate(guide.updated)}</time>
         </p>
         {children}
-        <GuideCta topic={guide.topic} />
+        <GuideCta guide={guide} />
         <h2>More guides</h2>
         <ul>
           {/* Same-topic guides first — they're the likeliest next read. */}
@@ -473,7 +490,16 @@ function BulkGuide() {
         makes a full box an easy estimate.
       </p>
 
+      <p>
+        Our <Link to={BULK_CALCULATOR_PATH}>bulk calculator</Link> turns a weight into a card count.
+      </p>
+
       <h2>Ways to sell bulk</h2>
+      <p>
+        Expect a few dollars per thousand for plain commons and uncommons:{" "}
+        <Link to={guidePath("how-much-are-bulk-magic-cards-worth")}>what bulk is worth</Link> has the
+        numbers.
+      </p>
       <ul>
         <li>
           <strong>Local game stores</strong> often buy bulk by the thousand, though some only take
@@ -488,8 +514,9 @@ function BulkGuide() {
           exchange for photos, listings and packing.
         </li>
         <li>
-          <strong>Include it with a collection.</strong> The simplest option: sell the bulk together
-          with everything else and let the buyer sort it.
+          <strong>Sell it all to one buyer, unsorted.</strong> The least work: the bulk goes with
+          everything else, and the buyer does the sorting. That&rsquo;s{" "}
+          <Link to={BULK_PATH}>how we buy it</Link>.
         </li>
       </ul>
 
@@ -500,14 +527,34 @@ function BulkGuide() {
         <li>Wrap boxes in a plastic bag to protect against moisture.</li>
         <li>Use a tracked service, and insurance if anything valuable is in with the bulk.</li>
       </ul>
+      <p>
+        Check the cost before you pack:{" "}
+        <Link to={guidePath("how-to-ship-bulk-magic-cards")}>how to ship bulk without losing money on it</Link>.
+      </p>
+
+      <h2>What to do with bulk nobody will buy</h2>
+      <p>A shoebox of picked-over commons may not be worth anyone&rsquo;s postage. It&rsquo;s still useful:</p>
+      <ul>
+        <li>
+          <strong>Give it to a new player.</strong> A few hundred random cards is a whole first summer of
+          Magic. Ask at a game store, a school game club or a library teen night.
+        </li>
+        <li>
+          <strong>Build a box to draft from.</strong> Pick 360 commons and uncommons you like and play them
+          with friends over and over. Players call it a pauper cube.
+        </li>
+        <li>
+          <strong>Keep the lands.</strong> Stores and clubs that teach new players can always use basics.
+        </li>
+        <li><strong>Craft with it.</strong> Box liners, bookmarks, gift tags. Check it isn&rsquo;t valuable first.</li>
+      </ul>
 
       <h2>Selling us your bulk</h2>
       <p>
-        We look at bulk as part of a collection, so there&rsquo;s no need to separate it first —
-        mention roughly how much you have when you{" "}
-        <Link to="/sell-my-collection">tell us about your collection</Link>. In the St. Louis area
-        we can <Link to={ST_LOUIS_PATH}>meet up</Link>, and heavy boxes are one more reason an
-        in-person meetup is often easier than shipping.
+        There&rsquo;s no need to separate or count it. <Link to={BULK_PATH}>Tell us roughly how much you
+        have</Link> and add a photo or two. In the St. Louis area we can{" "}
+        <Link to={ST_LOUIS_PATH}>meet up</Link>, and heavy boxes are one more reason an in-person meetup is
+        often easier than shipping.
       </p>
     </>
   );
@@ -1285,6 +1332,10 @@ const GUIDE_BODIES: Record<string, () => ReactNode> = {
   "how-much-is-my-mtg-collection-worth": CollectionWorthGuide,
   "inherited-magic-card-collection": InheritedCollectionGuide,
   "how-to-sell-bulk-magic-cards": BulkGuide,
+  "how-much-are-bulk-magic-cards-worth": BulkWorthGuide,
+  "should-you-sort-magic-cards-before-selling": SortFirstGuide,
+  "how-to-ship-bulk-magic-cards": ShipBulkGuide,
+  "magic-cards-from-storage-units-and-estate-sales": StorageUnitGuide,
   "where-to-sell-magic-cards": WhereToSellMagicGuide,
   "are-my-old-pokemon-cards-worth-anything": PokemonValueGuide,
   "should-i-grade-pokemon-cards-before-selling": PokemonGradingGuide,

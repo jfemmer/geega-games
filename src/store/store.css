@@ -7883,6 +7883,37 @@ html {
   outline: 3px solid var(--gg-gold);
   outline-offset: 1px;
 }
+.gg-qq__more {
+  border-top: 1px solid var(--gg-line);
+  padding-top: 0.35rem;
+}
+.gg-qq__more summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--gg-purple);
+  list-style: none;
+}
+.gg-qq__more summary::-webkit-details-marker {
+  display: none;
+}
+.gg-qq__more summary::before {
+  content: "+";
+  width: 1em;
+  font-size: 1.15rem;
+  text-align: center;
+}
+.gg-qq__more[open] summary::before {
+  content: "−";
+}
+.gg-qq__more-body {
+  display: grid;
+  gap: 1.1rem;
+  padding-top: 0.5rem;
+}
 .gg-qq__summary {
   margin: 0;
   padding: 0.6rem 0.8rem;
@@ -8129,4 +8160,87 @@ html {
   .gg-myconsign__cardstatus { grid-column: 2; justify-self: start; }
   .gg-myconsign__sale { grid-template-columns: 1fr; }
   .gg-myconsign__sale .gg-myconsign__cardstatus { grid-column: 1; }
+}
+
+/* ---- Bulk: the calculator and the landing page's tables ---- */
+.gg-bulkcalc {
+  display: grid;
+  gap: 1.1rem;
+}
+.gg-bulkcalc__result {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: start;
+  padding: 1rem 1.1rem;
+  border-radius: 12px;
+  background: #faf6ff;
+}
+.gg-bulkcalc__result p {
+  margin: 0;
+}
+.gg-bulkcalc__count {
+  font-size: 1.25rem;
+  color: var(--gg-ink);
+}
+.gg-bulkcalc__row {
+  display: grid;
+  grid-template-columns: 1fr minmax(6rem, 9rem);
+  align-items: center;
+  gap: 1rem;
+}
+.gg-bulkcalc__row label .gg-card-meta {
+  display: block;
+  font-weight: 400;
+}
+.gg-bulk-tablewrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.gg-bulk-table {
+  width: 100%;
+  max-width: 680px;
+  margin: 0 auto;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.gg-bulk-table caption {
+  padding-bottom: 0.6rem;
+  color: #555;
+  font-size: 0.92rem;
+}
+.gg-bulk-table th,
+.gg-bulk-table td {
+  padding: 0.6rem 0.75rem;
+  border-bottom: 1px solid var(--gg-line);
+  text-align: left;
+  vertical-align: top;
+}
+.gg-bulk-table thead th {
+  color: var(--gg-ink);
+  font-size: 0.9rem;
+}
+.gg-bulk-hero {
+  padding-bottom: 0.25rem;
+}
+.gg-bulk-hero + .gg-collect-section {
+  margin-top: 1.25rem;
+}
+.gg-bulk-form h2 {
+  margin-bottom: 0.9rem;
+}
+.gg-collect-grid + .gg-area-note,
+.gg-bulk-tablewrap + .gg-area-note,
+.gg-referral-card + .gg-area-note {
+  margin-top: 1rem;
+}
+.gg-page .gg-breadcrumbs + .gg-bulk-hero {
+  padding-top: 0.5rem;
+}
+.gg-page .gg-breadcrumbs + .gg-bulk-hero h1 {
+  margin-top: 0;
+}
+@media (max-width: 600px) {
+  .gg-bulk-hero h1 {
+    font-size: 1.65rem;
+  }
 }

@@ -16,6 +16,7 @@
 
 import { PRODUCTION_ORIGIN } from "../../seo/site";
 import { ST_LOUIS_PATH } from "../../seo/sellAreas";
+import { BULK_PATH } from "../../store/lib/bulkBuying";
 import { REFERRAL_PAGES } from "../../seo/referralPages";
 import { FOR_STORES_PATH, REFERRAL_PARTNERS_PATH, SELL_HUB_PATH } from "../../store/lib/partnerTypes";
 import { DEFAULT_YARD_SALE_MIN_PRICE_CENTS, YARD_SALE_PATH, formatMinPrice } from "../../store/lib/yardSale";
@@ -134,6 +135,24 @@ export const MARKETING_PAGES: MarketingPage[] = [
       cta: "Scan for a free offer",
       finePrint: null,
       stripLabel: "Sell your Magic cards",
+    },
+  },
+  {
+    key: "bulk",
+    label: "Magic: The Gathering — bulk and big lots",
+    path: BULK_PATH,
+    copy: {
+      headline: "We buy bulk Magic cards",
+      sub: "Long boxes, totes and whole unsorted collections.",
+      points: [
+        "Free, no-obligation offer",
+        "No sorting, counting or pricing",
+        "Meet up in St. Louis, or ship from anywhere in the US",
+        "Big lot? We travel about 6 hours from St. Louis",
+      ],
+      cta: "Scan for a free offer",
+      finePrint: null,
+      stripLabel: "Sell bulk Magic cards",
     },
   },
   {

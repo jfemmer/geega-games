@@ -9,6 +9,7 @@ import {
   SINGLES_PAYPAL_MAX_PERCENT,
 } from "../lib/buyTerms";
 import { ADVERTISED_TRADE_TERMS } from "../lib/tradeAdvertised";
+import { BULK_PATH } from "../lib/bulkBuying";
 import {
   BuylistCompareSection,
   CreditBonusBadge,
@@ -286,7 +287,8 @@ export default function SellCollectionPage() {
             <h3>Old bulk and mixed boxes</h3>
             <p>
               Commons, foils, old rares, sealed packs, half-built decks — a real collection is
-              rarely one clean category. That mix is exactly what we look through every day.
+              rarely one clean category. That mix is exactly what we look through every day.{" "}
+              <Link to={BULK_PATH}>Sell bulk Magic cards</Link>
             </p>
           </div>
           <div className="gg-collect-card">
