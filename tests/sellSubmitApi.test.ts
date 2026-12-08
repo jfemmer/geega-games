@@ -276,6 +276,23 @@ describe("POST /api/sell/submit", () => {
     expect(state.insertedSubmission).toBeNull();
   });
 
+  // The quick quote only asks for a tap on step 1: the note and photos are
+  // optional, so the kind of cards on its own has to be enough here too.
+  it("accepts a quick quote that only says what kind of cards it is", async () => {
+    const res = await invoke({
+      contact: validContact,
+      collection: { collectionTypes: ["bulk_cards"], collectionEras: [], collectionSize: "10000_plus" },
+      cards: [],
+      agreedToTerms: true,
+      source: "quick_quote",
+    });
+    expect(res.statusCode).toBe(200);
+    expect(state.insertedSubmission).toMatchObject({
+      collection_types: ["bulk_cards"],
+      collection_size: "10000_plus",
+    });
+  });
+
   it("accepts a photos-only submission with no identified cards", async () => {
     const res = await invoke({
       contact: validContact,

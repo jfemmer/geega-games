@@ -15,6 +15,7 @@ import {
   sendSellSubmissionAdminNotification,
   sendSellSubmissionConfirmation,
 } from "../_lib/sellSubmissionEmails.js";
+import { cleanSellerExtras, describeSellerExtras } from "../../src/store/lib/bulkBuying.js";
 import type { Database } from "../../src/types/database.js";
 
 // POST /api/sell/submit
@@ -113,6 +114,11 @@ interface CollectionInput {
   valuableCardsNotes?: unknown;
   notes?: unknown;
   referralSource?: unknown;
+  // Optional, from the quick quote's "more details" (src/store/lib/bulkBuying.ts).
+  estimatedCardCount?: unknown;
+  sortedState?: unknown;
+  overallCondition?: unknown;
+  askingPriceCents?: unknown;
 }
 
 interface CardInput {
@@ -296,6 +302,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const valuableCardsNotes = cleanString(collection.valuableCardsNotes, 2000);
     const notes = cleanString(collection.notes, 4000);
     const referralSource = cleanString(collection.referralSource, 100);
+    const extras = cleanSellerExtras(collection);
 
     const rawCards = Array.isArray(body.cards) ? body.cards.slice(0, MAX_CARDS_PER_SUBMISSION) : [];
     const cards = rawCards.map(normalizeCard).filter((c): c is SellSubmissionCardInsert => c !== null);
@@ -329,7 +336,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       photoRows = photoRows.slice(0, MAX_PHOTOS_PER_SUBMISSION);
     }
 
-    if (cards.length === 0 && photoRows.length === 0 && !notes && !valuableCardsNotes) {
+    // The kind of cards is enough on its own: the quick quote asks for it with
+    // a tap and makes the note and photos optional.
+    if (
+      cards.length === 0 &&
+      photoRows.length === 0 &&
+      collectionTypes.length === 0 &&
+      !notes &&
+      !valuableCardsNotes
+    ) {
       throw new HttpError(
         400,
         "Tell us what you're selling — add at least one card, a few photos, or a short description.",
@@ -403,11 +418,33 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       ...attribution,
     };
 
-    const { data: submission, error: insertError } = await admin
-      .from("sell_submissions")
-      .insert(insertPayload as SellSubmissionInsert)
-      .select("id, reference_number")
-      .single();
+    const insertSubmission = (payload: Omit<SellSubmissionInsert, "reference_number">) =>
+      admin
+        .from("sell_submissions")
+        .insert(payload as SellSubmissionInsert)
+        .select("id, reference_number")
+        .single();
+
+    // Only the answers given, so an ordinary submission never touches these columns.
+    const extraColumns: Partial<SellSubmissionInsert> = {
+      ...(extras.estimatedCardCount != null ? { estimated_card_count: extras.estimatedCardCount } : {}),
+      ...(extras.sortedState ? { sorted_state: extras.sortedState } : {}),
+      ...(extras.overallCondition ? { overall_condition: extras.overallCondition } : {}),
+      ...(extras.askingPriceCents != null ? { asking_price_cents: extras.askingPriceCents } : {}),
+    };
+    let { data: submission, error: insertError } = await insertSubmission({ ...insertPayload, ...extraColumns });
+    // Until the 20261208220000 database update runs those columns don't exist:
+    // keep the seller's answers in their notes rather than lose the lead.
+    if (
+      insertError &&
+      Object.keys(extraColumns).length > 0 &&
+      /estimated_card_count|sorted_state|overall_condition|asking_price_cents/.test(insertError.message ?? "")
+    ) {
+      ({ data: submission, error: insertError } = await insertSubmission({
+        ...insertPayload,
+        notes: [notes, describeSellerExtras(extras).join("\n")].filter(Boolean).join("\n\n"),
+      }));
+    }
 
     if (insertError || !submission) {
       console.error("[/api/sell/submit] insert failed:", insertError);

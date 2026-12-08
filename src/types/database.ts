@@ -4380,8 +4380,66 @@ export type Database = {
           },
         ]
       }
+      bulk_buy_rates: {
+        Row: {
+          active: boolean
+          category: string
+          rate_per_thousand_cents: number | null
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          active?: boolean
+          category: string
+          rate_per_thousand_cents?: number | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          active?: boolean
+          category?: string
+          rate_per_thousand_cents?: number | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
+      bulk_buy_settings: {
+        Row: {
+          estimator_enabled: boolean
+          id: boolean
+          minimum_cards: number | null
+          shipping_note: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          estimator_enabled?: boolean
+          id?: boolean
+          minimum_cards?: number | null
+          shipping_note?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          estimator_enabled?: boolean
+          id?: boolean
+          minimum_cards?: number | null
+          shipping_note?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       sell_submissions: {
         Row: {
+          estimated_card_count: number | null
+          sorted_state: string | null
+          overall_condition: string | null
+          asking_price_cents: number | null
+          expected_resale_cents: number | null
+          acquisition_cost_cents: number | null
+          realized_revenue_cents: number | null
           city: string | null
           closed_at: string | null
           collection_eras: string[]
@@ -4438,6 +4496,13 @@ export type Database = {
           partner_consent_at: string | null
         }
         Insert: {
+          estimated_card_count?: number | null
+          sorted_state?: string | null
+          overall_condition?: string | null
+          asking_price_cents?: number | null
+          expected_resale_cents?: number | null
+          acquisition_cost_cents?: number | null
+          realized_revenue_cents?: number | null
           city?: string | null
           closed_at?: string | null
           collection_eras?: string[]
@@ -4494,6 +4559,13 @@ export type Database = {
           partner_consent_at?: string | null
         }
         Update: {
+          estimated_card_count?: number | null
+          sorted_state?: string | null
+          overall_condition?: string | null
+          asking_price_cents?: number | null
+          expected_resale_cents?: number | null
+          acquisition_cost_cents?: number | null
+          realized_revenue_cents?: number | null
           city?: string | null
           closed_at?: string | null
           collection_eras?: string[]
@@ -7305,6 +7377,8 @@ export type Database = {
         }
         Returns: undefined
       }
+      admin_sell_visits: { Args: { p_days?: number }; Returns: Json }
+      bulk_buy_public: { Args: never; Returns: Json }
       my_sell_submissions: {
         Args: never
         Returns: {
