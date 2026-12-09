@@ -53,7 +53,7 @@ type RunRow = Database["public"]["Tables"]["price_watch_runs"]["Row"];
 type AlertInsert = Database["public"]["Tables"]["price_alerts"]["Insert"];
 
 const BULK_INDEX_URL = "https://api.scryfall.com/bulk-data";
-const USER_AGENT = "GeegaGames/1.0 (+https://geega-games.com)";
+export const USER_AGENT = "GeegaGames/1.0 (+https://geega-games.com)";
 
 export const SNAPSHOT_BUCKET = "price-snapshots";
 export const SNAPSHOT_FOLDER = "daily";
@@ -85,7 +85,7 @@ export type PriceWatchOutcome =
   | { status: "skipped"; reason: "disabled" }
   | { status: "skipped"; reason: "already_checked" | "in_progress"; priceDate: string };
 
-interface BulkSource {
+export interface BulkSource {
   downloadUri: string;
   updatedAt: string;
   priceDate: string;
@@ -116,7 +116,8 @@ export async function loadPriceWatchSettings(admin: Admin): Promise<PriceWatchSe
   return settingsFromRow(data);
 }
 
-async function findBulkFile(fetchImpl: typeof fetch): Promise<BulkSource> {
+/** Scryfall's current default_cards file and its price day (also used by Market Intelligence). */
+export async function findBulkFile(fetchImpl: typeof fetch): Promise<BulkSource> {
   const res = await fetchImpl(BULK_INDEX_URL, {
     headers: { Accept: "application/json", "User-Agent": USER_AGENT },
   });
