@@ -421,8 +421,9 @@ export async function overviewView(ctx: MiCtx) {
   ]);
   const day = currentDay(runs);
   const open = await openModel(ctx, day);
-  const latest = runs.find((r) => r.status === "completed");
-  const today = latest ? (await listPredictions(ctx, { strategy: "model", run_id: latest.id, limit: 8 })).rows : [];
+  // The newest day that has model predictions (a run can add none: cooldowns).
+  const newest = (await listPredictions(ctx, { strategy: "model", limit: 1 })).rows[0];
+  const today = newest ? (await listPredictions(ctx, { strategy: "model", from: newest.priceDate, to: newest.priceDate, limit: 8 })).rows : [];
   const { owned } = buildInventory(lines, open, report, settings, day ?? "");
   return {
     settings,

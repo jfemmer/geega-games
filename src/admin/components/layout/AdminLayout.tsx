@@ -13,11 +13,14 @@ import { PushPromptBanner } from "./PushPromptBanner";
 
 export function AdminLayout({
   activeKey,
+  activePath,
   breadcrumb,
   onNavigate,
   children,
 }: {
   activeKey: string;
+  /** The current path (marks the open subsection in the sidebar). */
+  activePath?: string;
   breadcrumb: string[];
   onNavigate: (path: string) => void;
   children: ReactNode;
@@ -62,6 +65,7 @@ export function AdminLayout({
     <div className="gg-admin">
       <Sidebar
         activeKey={activeKey}
+        activePath={activePath}
         collapsed={collapsed}
         mobileOpen={mobileOpen}
         counts={counts}

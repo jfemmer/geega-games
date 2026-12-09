@@ -1,0 +1,233 @@
+import { useState, type FormEvent } from "react";
+import { SectionCard } from "../../components/ui/Card";
+import { Button } from "../../components/ui/Button";
+import { TextField } from "../../components/ui/Field";
+import { ErrorState, TableSkeleton } from "../../components/ui/States";
+import { useToast } from "../../hooks/useToast";
+import { DEFAULT_MI_SETTINGS, MI_SETTING_LIMITS, modelTermsChanged, profitPriceCents, validateMiSettings, type MiSettings } from "../../utils/marketIntel";
+import { runNow, saveSettings, useMiView, type SettingsData } from "./miApi";
+import { RunLine } from "./MiBits";
+import { money } from "./miFormat";
+
+// Owner settings. Money is typed in dollars and stored in cents.
+
+type Draft = Record<keyof MiSettings, string | boolean>;
+
+const DOLLAR_FIELDS = new Set<keyof MiSettings>(["minPriceCents", "sellFeeFixedCents", "shipOutCents", "buyShipCents"]);
+
+function toDraft(s: MiSettings): Draft {
+  const d = {} as Draft;
+  for (const [k, v] of Object.entries(s) as [keyof MiSettings, number | boolean][]) {
+    d[k] = typeof v === "boolean" ? v : DOLLAR_FIELDS.has(k) ? (v / 100).toFixed(2) : String(v);
+  }
+  return d;
+}
+
+function fromDraft(d: Draft): unknown {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(d) as [keyof MiSettings, string | boolean][]) {
+    if (typeof v === "boolean") out[k] = v;
+    else {
+      const n = Number(v);
+      out[k] = v.trim() === "" || !Number.isFinite(n) ? NaN : DOLLAR_FIELDS.has(k) ? Math.round(n * 100) : n;
+    }
+  }
+  return out;
+}
+
+export function MiSettingsPage() {
+  const toast = useToast();
+  const { data, setData, error, reload } = useMiView<SettingsData>("settings");
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  // Fresh settings from the server (first load, save, run) reset the form.
+  const [draftFrom, setDraftFrom] = useState<SettingsData | null>(null);
+  if (data && data !== draftFrom) {
+    setDraftFrom(data);
+    setDraft(toDraft(data.settings));
+  }
+
+  if (error && !data) {
+    return (
+      <SectionCard title="Settings">
+        <ErrorState message={error} onRetry={() => void reload()} />
+      </SectionCard>
+    );
+  }
+  if (!data || !draft) {
+    return (
+      <SectionCard title="Settings">
+        <TableSkeleton rows={6} cols={2} />
+      </SectionCard>
+    );
+  }
+
+  const parsed = validateMiSettings(fromDraft(draft));
+  const newVersion = parsed.ok && modelTermsChanged(data.settings, parsed.settings);
+  const set = (k: keyof MiSettings, v: string | boolean) => setDraft({ ...draft, [k]: v });
+  const num = (k: keyof MiSettings, label: string, hint: string, opts: { dollars?: boolean; step?: string } = {}) => {
+    const [min, max] = MI_SETTING_LIMITS[k as keyof typeof MI_SETTING_LIMITS];
+    return (
+      <TextField
+        label={label}
+        hint={hint}
+        type="number"
+        inputMode="decimal"
+        step={opts.step ?? (opts.dollars ? "0.01" : "1")}
+        min={opts.dollars ? min / 100 : min}
+        max={opts.dollars ? max / 100 : max}
+        value={String(draft[k])}
+        onChange={(e) => set(k, e.target.value)}
+      />
+    );
+  };
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (!parsed.ok) {
+      setFormError(parsed.error);
+      return;
+    }
+    setFormError(null);
+    setSaving(true);
+    try {
+      const next = await saveSettings(parsed.settings);
+      setData(next);
+      toast.success(newVersion ? "Saved. The next run starts a new model version." : "Saved.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function run() {
+    setRunning(true);
+    try {
+      const res = await runNow();
+      setData(res);
+      toast.success(res.outcome.message);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "The run failed.");
+      void reload();
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  return (
+    <>
+      <SectionCard
+        title="Daily run"
+        action={
+          <Button variant="primary" size="sm" icon="trends" loading={running} disabled={running} onClick={() => void run()}>
+            {running ? "Running…" : "Run now"}
+          </Button>
+        }
+      >
+        <RunLine run={data.runs[0]} running={running} />
+        <p className="gg-muted gg-mi-foot">
+          Runs on its own at about 9:40 AM Central and again at 3:40 PM (the second only redoes what the first couldn&rsquo;t finish), whether or not the
+          dashboard is open.
+        </p>
+      </SectionCard>
+
+      <form className="gg-mi-settings" onSubmit={(e) => void save(e)} noValidate>
+        <SectionCard title="Experiment">
+          <label className="gg-check-inline">
+            <input type="checkbox" checked={draft.enabled === true} onChange={(e) => set("enabled", e.target.checked)} />
+            Make predictions and check them daily
+          </label>
+          <p className="gg-muted gg-mi-foot">Turning this off pauses everything, including checkpoints for earlier predictions, until it&rsquo;s back on.</p>
+        </SectionCard>
+
+        <SectionCard title="Model terms">
+          <div className="gg-mi-fields">
+            {num("minPriceCents", "Minimum card price ($)", "Cheaper cards are never predicted or picked.", { dollars: true })}
+            {num("targetRisePct", "Target rise (%)", "A prediction claims at least this rise within 30 days.")}
+            {num("predictionsPerDay", "Predictions per day", "Model picks a day; the momentum baseline gets as many, the control one per pick.")}
+          </div>
+          {newVersion && <p className="gg-mi-warn">Changing these starts a new model version, so results are never mixed across different rules.</p>}
+        </SectionCard>
+
+        <SectionCard title="Costs (for every profit figure)">
+          <div className="gg-mi-fields">
+            {num("sellFeePct", "Selling fee (%)", "TCGplayer Level 1–4: 10.75% commission + 2.5% processing = 13.25%.", { step: "0.01" })}
+            {num("sellFeeFixedCents", "Fixed fee per sale ($)", "TCGplayer processing: $0.30 per order.", { dollars: true })}
+            {num("shipOutCents", "Shipping a card out ($)", "Postage and supplies for one sold card.", { dollars: true })}
+            {num("buyShipCents", "Shipping a bought card in ($)", "What a seller charges to send you one card.", { dollars: true })}
+            {num("minMarginPct", "Minimum margin (%)", "Profit wanted on what you spend, after all of the above.")}
+          </div>
+          <p className="gg-muted gg-mi-foot">
+            Each simulated buy keeps the costs it was made with, so changing these never rewrites earlier results. At these settings, a{" "}
+            {money(1000)} card has to sell for about{" "}
+            {parsed.ok ? money(profitPriceCents(1000, parsed.settings)) : "—"}{" "}
+            to be worth buying.
+          </p>
+        </SectionCard>
+
+        <SectionCard title="Price sources">
+          <label className="gg-check-inline">
+            <input type="checkbox" checked={draft.useCardKingdom === true} onChange={(e) => set("useCardKingdom", e.target.checked)} />
+            Card Kingdom (their own public daily price list: prices, copies in stock, links)
+          </label>
+          <label className="gg-check-inline">
+            <input type="checkbox" checked={draft.useTcgcsv === true} onChange={(e) => set("useTcgcsv", e.target.checked)} />
+            TCGplayer Low via TCGCSV
+          </label>
+          <p className="gg-muted gg-mi-foot">
+            TCGplayer Market always comes from Scryfall&rsquo;s daily prices. TCGplayer Low comes from TCGCSV, a free community mirror of TCGplayer&rsquo;s
+            price data. It isn&rsquo;t an official TCGplayer feed, so it&rsquo;s off until you choose to use it. Nothing is ever bought automatically.
+          </p>
+          {data.sources && (
+            <ul className="gg-mi-sources">
+              <li>
+                <strong>Card Kingdom:</strong> {data.sources.cardkingdom}
+              </li>
+              <li>
+                <strong>TCGCSV:</strong> {data.sources.tcgcsv}
+              </li>
+            </ul>
+          )}
+        </SectionCard>
+
+        <div className="gg-mi-save">
+          {formError && (
+            <p className="gg-field__error" role="alert">
+              {formError}
+            </p>
+          )}
+          <Button type="button" variant="ghost" onClick={() => setDraft(toDraft(DEFAULT_MI_SETTINGS))}>
+            Restore defaults
+          </Button>
+          <Button type="submit" variant="primary" loading={saving} disabled={saving}>
+            Save settings
+          </Button>
+        </div>
+      </form>
+
+      <SectionCard title="How it works">
+        <div className="gg-mi-howto">
+          <p>
+            <strong>Every day</strong> the job reads Scryfall&rsquo;s prices for about 100,000 printings (TCGplayer market prices), keeps 35 days of history,
+            and scores each card worth at least the minimum price. The score adds up: how many of the last 7 days it rose, whether other printings and
+            the other finish are rising too, whether the rise is speeding up, how big it is next to the card&rsquo;s normal day-to-day noise, and whether
+            it&rsquo;s still early (under 40% on the week). Lone one-day jumps over 300% are treated as bad data.
+          </p>
+          <p>
+            <strong>Three groups are recorded</strong> each day: the model&rsquo;s top picks, the plain momentum strategy (the week&rsquo;s biggest risers)
+            and, for every model pick, one random card of the same finish, rarity and price range. Comparing the three shows whether the model knows
+            anything chance and simple momentum don&rsquo;t.
+          </p>
+          <p>
+            <strong>Nothing can be changed after the fact.</strong> The database stamps each prediction with the time and a fingerprint of its terms,
+            refuses predictions for past days, decides every checkpoint itself, and blocks edits and deletions.
+          </p>
+        </div>
+      </SectionCard>
+    </>
+  );
+}

@@ -12,7 +12,7 @@ import {
   snapshotName,
   type Prices,
 } from "./priceWatchCompare.js";
-import { decodeHistory, encodeHistory, mergeHistory, missingDates, type HistoryDay, type PriceHistory } from "./marketIntelHistory.js";
+import { decodeHistory, encodeHistory, mergeHistory, missingDates, trimHistory, type HistoryDay, type PriceHistory } from "./marketIntelHistory.js";
 import {
   CONTROL_CODE,
   KIND_OF_FINISH,
@@ -72,6 +72,8 @@ export const HISTORY_PATH = "market-intel/history-v1.bin.gz";
 export const REPORT_FOLDER = "market-intel/reports";
 const REPORT_KEEP_DAYS = 14;
 const MIN_EXPECTED_PRINTINGS = 20_000;
+/** The price-snapshots bucket takes files up to 20 MB; keep the history under that. */
+const MAX_HISTORY_BYTES = 19 * 1024 * 1024;
 /** Purchase-price lookups are skipped (and retried later) past this much of the run. */
 const SOURCING_DEADLINE_MS = 80_000;
 
@@ -263,7 +265,14 @@ export async function runMarketIntel(options: MiRunOptions): Promise<MiRunOutcom
       }
     }
     history = mergeHistory(history, [...fill, { date: priceDate, prices: today }]);
-    await blob.put(HISTORY_PATH, encodeHistory(history));
+    let encoded = encodeHistory(history);
+    // Never expected (a full history is a few MB), but if it ever outgrows the
+    // bucket's limit, keep fewer days rather than fail the run.
+    while (encoded.length > MAX_HISTORY_BYTES && history.dates.length > 15) {
+      history = trimHistory(history, history.dates.length - 5);
+      encoded = encodeHistory(history);
+    }
+    await blob.put(HISTORY_PATH, encoded);
     lap("history_saved");
 
     // 4. Score and pick.
@@ -287,8 +296,13 @@ export async function runMarketIntel(options: MiRunOptions): Promise<MiRunOutcom
     const controls = selectControls(modelPicks, cands, cooldown, taken, priceDate);
     lap("analyzed");
 
-    // 5. Record (one call; a day already recorded is left as it was).
-    const predictions = [
+    // 5. Record (one call; a day already recorded is left as it was). If
+    // Scryfall's file is more than a day old (an outage on their side), the
+    // database would refuse predictions for it, so none are made today —
+    // checkpoints and exits below still run.
+    const utcToday = new Date().toISOString().slice(0, 10);
+    const stalePrices = priceDate < addDaysIso(utcToday, -1);
+    const predictions = stalePrices ? [] : [
       ...modelPicks.map((c) => predictionRow("model", modelV.id, c, params)),
       ...momentumPicks.map((c) => predictionRow("momentum", momentumV.id, c, params)),
       ...controls.map(({ control, match }) => ({
@@ -349,7 +363,13 @@ export async function runMarketIntel(options: MiRunOptions): Promise<MiRunOutcom
       exits_recorded: exits.recorded,
       sourcing_status: sourcingStatus,
       sourcing_note: sourcingNote,
-      stats: { ms: timings, candidates: cands.length, eligible: cands.filter((c) => c.eligible).length, scored: cands.filter((c) => c.score != null).length },
+      stats: {
+        ms: timings,
+        candidates: cands.length,
+        eligible: cands.filter((c) => c.eligible).length,
+        scored: cands.filter((c) => c.score != null).length,
+        ...(stalePrices ? { stalePrices: true } : {}),
+      },
     });
     return {
       status: "completed",

@@ -157,6 +157,16 @@ export function mergeHistory(base: PriceHistory | null, days: HistoryDay[], keep
   return { dates, ids, index, data };
 }
 
+/** The same history keeping only its newest `keep` days. */
+export function trimHistory(h: PriceHistory, keep: number): PriceHistory {
+  if (h.dates.length <= keep) return h;
+  const d = h.dates.length;
+  const drop = d - keep;
+  const data = new Int32Array(h.ids.length * KINDS * keep);
+  for (let s = 0; s < h.ids.length * KINDS; s++) data.set(h.data.subarray(s * d + drop, s * d + d), s * keep);
+  return { dates: h.dates.slice(drop), ids: h.ids, index: h.index, data };
+}
+
 /**
  * Dates to fetch from the daily price files to fill this history in: every
  * date after its newest (or within `keep` days when it's empty) and before

@@ -55,7 +55,8 @@ export type IconName =
   | "swap"
   | "message"
   | "cards"
-  | "trophy";
+  | "trophy"
+  | "target";
 
 const PATHS: Record<IconName, string> = {
   overview:
@@ -132,6 +133,8 @@ const PATHS: Record<IconName, string> = {
   cards: "M9 3h9a2 2 0 0 1 2 2v12M6 7h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z",
   trophy:
     "M7 4h10v5a5 5 0 0 1-10 0V4ZM7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3M12 14v4M8 21h8M9 18h6v3H9z",
+  target:
+    "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm0-4a6 6 0 1 0 0-12 6 6 0 0 0 0 12Zm0-4a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z",
 };
 
 interface IconProps {

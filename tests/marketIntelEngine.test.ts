@@ -411,3 +411,17 @@ describe("cross-referencing inventory", () => {
     expect(lowestVerified(null)).toBeNull();
   });
 });
+
+describe("trimming the history", () => {
+  it("keeps the newest days, with every value in place", async () => {
+    const { trimHistory } = await import("../api/_lib/marketIntelHistory");
+    const h = mergeHistory(null, daysOf(6, { [id(1)]: (i) => [100 + i, 200 + i, null], [id(2)]: (i) => [300 + i, null, 7] }));
+    const t = trimHistory(h, 4);
+    expect(t.dates).toEqual(h.dates.slice(2));
+    expect(historyPrice(t, 0, 0, 0)).toBe(102);
+    expect(historyPrice(t, 0, 1, 3)).toBe(205);
+    expect(historyPrice(t, 1, 2, 2)).toBe(7);
+    expect(decodeHistory(encodeHistory(t)).dates).toHaveLength(4);
+    expect(trimHistory(h, 10)).toBe(h);
+  });
+});
