@@ -6318,17 +6318,76 @@ html.gg-tv { font-size: clamp(16px, 1.05vw, 26px); }
 .gg-mi .gg-table-wrap { position: relative; }
 .gg-mi-nowrap { white-space: nowrap; }
 .gg-mi-phone-only { display: none; }
-/* Phones: secondary columns hide at this width, so their key facts show
- * inside the card cell instead, and the compact tables fit without the
- * dashboard's usual 640px minimum. */
-@media (max-width: 560px) {
+.gg-mi-phone-progress { display: none; }
+/* Secondary table columns hide at 760px and below (see the dashboard's
+ * 760px block), so from there their key facts show inside the card cell
+ * instead, and the compact tables fit without the usual 640px minimum. */
+@media (max-width: 760px) {
   .gg-mi-phone-only { display: inline-flex; }
+  .gg-mi-phone-progress { display: block; width: 100%; margin-top: 6px; }
+  .gg-mi .gg-mi-card { align-items: flex-start; }
   .gg-mi .gg-table { min-width: 0; }
   .gg-mi .gg-mi-mini { min-width: 520px; }
+}
+/* Phones: tighter cells. */
+@media (max-width: 560px) {
   .gg-mi .gg-mi-card__img { width: 28px; height: 39px; }
   .gg-mi .gg-mi-nowrap { white-space: normal; }
   .gg-mi .gg-table th, .gg-mi .gg-table td { padding-left: 6px; padding-right: 6px; }
   .gg-mi .gg-cardcell { gap: 7px; min-width: 132px; }
+}
+
+/* Prediction Results: how-to panel, price-vs-target column, checkpoint table. */
+.gg-mi-explain {
+  margin: 0 0 14px; border: 1px solid var(--gg-line); border-radius: var(--gg-radius-sm); background: var(--gg-surface-2);
+}
+.gg-mi-explain > summary {
+  cursor: pointer; padding: 10px 14px; font-weight: 600; font-size: 0.9rem; color: var(--gg-text);
+  list-style-position: inside;
+}
+.gg-mi-explain > summary:focus-visible { outline: 2px solid var(--gg-brand); outline-offset: 2px; border-radius: var(--gg-radius-sm); }
+.gg-mi-explain__list { margin: 0; padding: 0 14px 12px; display: grid; gap: 8px; font-size: 0.86rem; line-height: 1.5; }
+.gg-mi-explain__list > div { display: grid; grid-template-columns: 9.5rem 1fr; gap: 12px; }
+.gg-mi-explain__list dt { font-weight: 600; color: var(--gg-text); }
+.gg-mi-explain__list dd { margin: 0; color: var(--gg-text-soft); }
+.gg-mi-explain__chip {
+  display: inline-block; padding: 0 5px; border: 1px solid var(--gg-line); border-radius: 6px; background: var(--gg-surface);
+  font-size: 0.78rem; font-weight: 600; color: var(--gg-success); white-space: nowrap;
+}
+.gg-mi-results-filters .gg-field { flex: 1 1 150px; min-width: 0; }
+.gg-mi-count { margin: 0 0 8px; font-size: 0.84rem; }
+.gg-mi-standing { font-size: 0.8rem; color: var(--gg-text-soft); line-height: 1.35; }
+
+.gg-mi-progress { display: flex; flex-direction: column; gap: 5px; min-width: 190px; font-size: 0.82rem; }
+.gg-mi-progress__line { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; color: var(--gg-text-soft); }
+.gg-mi-progress__line strong { color: var(--gg-text); font-variant-numeric: tabular-nums; }
+.gg-mi-progress__bar { display: block; height: 6px; border-radius: 999px; background: var(--gg-surface-3); overflow: hidden; }
+.gg-mi-progress__bar > span { display: block; height: 100%; border-radius: 999px; background: var(--gg-brand); }
+.gg-mi-progress__bar--reached > span { background: var(--gg-success); }
+.gg-mi-progress__bar--below { box-shadow: inset 0 0 0 1px rgba(196, 50, 50, 0.35); }
+
+.gg-mi-cptable { min-width: 0; width: 100%; font-size: 0.86rem; }
+.gg-mi-cptable td, .gg-mi-cptable th { word-break: normal; overflow-wrap: normal; }
+.gg-mi-cptable td { white-space: nowrap; }
+.gg-mi-cptable th[scope="row"] { text-align: left; white-space: nowrap; }
+.gg-mi-cptable__h { display: block; font-weight: 600; }
+.gg-mi-cptable__date { display: block; font-size: 0.76rem; font-weight: 400; color: var(--gg-text-faint); }
+.gg-mi-cptable__pending td, .gg-mi-cptable__pending .gg-mi-cptable__h { color: var(--gg-text-faint); }
+.gg-mi-phone-progress .gg-mi-progress { min-width: 0; }
+
+@media (max-width: 760px) {
+  /* The detail drawer is outside .gg-mi: undo the dashboard's 640px table minimum here too. */
+  .gg-table.gg-mi-cptable { min-width: 0; }
+}
+@media (max-width: 640px) {
+  .gg-mi-explain__list > div { grid-template-columns: 1fr; gap: 2px; }
+}
+@media (max-width: 560px) {
+  .gg-mi-cptable th, .gg-mi-cptable td { padding-left: 6px; padding-right: 6px; }
+  .gg-mi-cptable thead th { white-space: normal; }
+  /* Four filters two to a row under a full-width search, not five full-width rows. */
+  .gg-mi-results-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gg-mi-results-filters .gg-search { grid-column: 1 / -1; }
 }
 
 /* ------------------------------------------------------------------ *

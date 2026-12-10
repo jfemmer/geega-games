@@ -64,6 +64,44 @@ export const SELL_REASON_LABELS: Record<MiSellReason, string> = {
 
 export const FINISH_SHORT: Record<MiFinish, string> = { nonfoil: "Nonfoil", foil: "Foil", etched: "Etched" };
 
+/** Sort orders for Prediction Results (mi_list_predictions' `sort`). */
+export type MiResultSort = "newest" | "oldest" | "gain" | "drop" | "score" | "price" | "profit" | "name";
+export const MI_RESULT_SORTS: readonly { value: MiResultSort; label: string; modelOnly?: boolean }[] = [
+  { value: "newest", label: "Newest first" },
+  { value: "oldest", label: "Oldest first" },
+  { value: "gain", label: "Biggest rise since predicted" },
+  { value: "drop", label: "Biggest drop since predicted" },
+  { value: "score", label: "Strongest signal", modelOnly: true },
+  { value: "price", label: "Price: high to low" },
+  { value: "profit", label: "Best simulated trade" },
+  { value: "name", label: "Card name (A–Z)" },
+];
+export function isMiResultSort(v: unknown): v is MiResultSort {
+  return typeof v === "string" && MI_RESULT_SORTS.some((s) => s.value === v);
+}
+
+/** Percent change from the predicted price to `nowCents`. */
+export function changeSincePct(entryCents: number, nowCents: number | null | undefined): number | null {
+  if (nowCents == null || !(entryCents > 0)) return null;
+  return ((nowCents - entryCents) / entryCents) * 100;
+}
+
+/**
+ * How far the price has gone from the predicted price toward the target:
+ * 0 at or below the predicted price, 1 at or above the target.
+ */
+export function targetProgress(entryCents: number, targetCents: number, nowCents: number | null | undefined): number | null {
+  if (nowCents == null || !(targetCents > entryCents)) return null;
+  return Math.min(1, Math.max(0, (nowCents - entryCents) / (targetCents - entryCents)));
+}
+
+/** Where a prediction is in its window as of `today`: day 0 is the day it was made. */
+export function windowDay(priceDate: string, today: string | null | undefined, windowDays: number): { day: number; closed: boolean } | null {
+  if (!today) return null;
+  const day = Math.max(0, daysBetween(priceDate, today));
+  return { day: Math.min(day, windowDays), closed: day >= windowDays };
+}
+
 /* ------------------------------------------------------------------ *
  * Settings
  * ------------------------------------------------------------------ */
@@ -350,7 +388,8 @@ export function tcgplayerProductUrl(productId: number): string {
 /** "+12.3%" / "−4.0%" (a real minus sign). */
 export function formatChangePct(pct: number | null | undefined, digits = 1): string {
   if (pct == null || !Number.isFinite(pct)) return "—";
-  const v = Number(pct);
+  // The sign follows the rounded figure, so −0.2 at no decimals is "0%", not "−0%".
+  const v = Number(Number(pct).toFixed(digits));
   const s = Math.abs(v).toFixed(digits);
   return v > 0 ? `+${s}%` : v < 0 ? `−${s}%` : `${s}%`;
 }

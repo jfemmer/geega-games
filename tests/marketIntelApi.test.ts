@@ -13,7 +13,9 @@ import type { MiBlob, MiDb } from "../api/_lib/marketIntel";
 let state: FakeState = createFakeState();
 vi.mock("../api/_lib/supabaseAdmin.js", () => ({ getSupabaseAdmin: () => createFakeSupabase(state) }));
 
-const MIGRATION = readFileSync(new URL("../supabase/migrations/20261209210000_market_intelligence.sql", import.meta.url), "utf8");
+const MIGRATION = ["20261209210000_market_intelligence.sql", "20261210180000_market_intel_results_sort.sql"]
+  .map((f) => readFileSync(new URL(`../supabase/migrations/${f}`, import.meta.url), "utf8"))
+  .join("\n");
 let pg: PGlite;
 const db: MiDb = {
   async rpc<T>(fn: string, p: Record<string, unknown>): Promise<T> {
@@ -93,6 +95,18 @@ describe("views", () => {
     expect(overview.headers["cache-control"] ?? overview.headers["Cache-Control"]).toBe("private, no-store");
     const settings = await call("GET", { query: { view: "settings" } });
     expect(settings.body.settings).toMatchObject({ enabled: true, minPriceCents: 500, useTcgcsv: false, useCardKingdom: true });
+  });
+
+  it("results: takes a known sort and a search, and ignores anything else", async () => {
+    const res = await call("GET", { query: { view: "results", sort: "gain", q: "  Sol Ring " } });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toMatchObject({ priceDate: null, total: 0, rows: [], filters: { strategy: "model", sort: "gain", q: "Sol Ring" } });
+    const odd = await call("GET", { query: { view: "results", sort: "drop table", q: "" } });
+    expect(odd.statusCode).toBe(200);
+    expect(odd.body.filters.sort).toBe("newest");
+    expect(odd.body.filters.q).toBeUndefined();
+    const long = await call("GET", { query: { view: "results", q: "x".repeat(300) } });
+    expect(long.body.filters.q).toHaveLength(100);
   });
 
   it("refuses an unknown view and a missing prediction", async () => {

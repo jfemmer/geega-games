@@ -155,7 +155,14 @@ function respond(url: string, init?: { method: string; body?: unknown }) {
         },
       });
     case "results":
-      return Promise.resolve({ filters: { strategy: "model", limit: 50, offset: 0 }, total: 2, rows: [pred(1), pred(2)], outcomes: ACCURACY.outcomes, trades: ACCURACY.trades });
+      return Promise.resolve({
+        filters: { strategy: "model", sort: "newest", limit: 50, offset: 0 },
+        priceDate: "2026-12-11",
+        total: 2,
+        rows: [pred(1), pred(2)],
+        outcomes: ACCURACY.outcomes,
+        trades: ACCURACY.trades,
+      });
     case "inventory":
       return Promise.resolve({
         priceDate: "2026-12-09",
@@ -291,6 +298,65 @@ describe("pages", () => {
     expect(screen.getAllByTitle(/target reached/).length).toBeGreaterThan(0);
     await user.selectOptions(screen.getByLabelText("Strategy"), "control");
     await waitFor(() => expect(api.adminFetch.mock.calls.some(([u]) => String(u).includes("strategy=control"))).toBe(true));
+  });
+
+  it("results: explains itself — price vs. target, where each stands, and a how-to", async () => {
+    window.localStorage.clear();
+    show("/admin_dashboard/market-intel/results");
+    const table = await screen.findByRole("region", { name: "Prediction results" });
+    const help = screen.getByText("How to read these results").closest("details");
+    expect(help).toHaveAttribute("open");
+    expect(within(help as HTMLElement).getByText(/at least 20% above the price/)).toBeInTheDocument();
+    expect(screen.getByText(/The model's picks/)).toBeInTheDocument();
+    expect(screen.getByText(/2 predictions · prices as of Dec 11/)).toBeInTheDocument();
+    // Ragavan: predicted at $50, target $60, now $61 (+22%), reached at the 2-day check.
+    expect(within(table).getAllByText("$50.00").length).toBeGreaterThan(0);
+    expect(within(table).getAllByText("$61.00").length).toBeGreaterThan(0);
+    expect(within(table).getAllByRole("meter", { name: "At or above the target" }).length).toBeGreaterThan(0); // column, and in the card cell on phones
+    expect(within(table).getAllByText("Reached the target at the 2-day check").length).toBeGreaterThan(0);
+    // The One Ring: still waiting, two days into its 30.
+    expect(within(table).getAllByText("Day 2 of 30").length).toBeGreaterThan(0);
+    expect(within(table).getAllByRole("meter", { name: "0% of the way from the predicted price to the target" }).length).toBeGreaterThan(0);
+    expect(within(table).getAllByText("sells at $74.00+").length).toBe(2);
+    // Closing the guide is remembered.
+    await userEvent.click(screen.getByText("How to read these results"));
+    await waitFor(() => expect(window.localStorage.getItem("gg-mi-results-help")).toBe("closed"));
+  });
+
+  it("results: sorts and searches on the server", async () => {
+    const user = userEvent.setup();
+    show("/admin_dashboard/market-intel/results");
+    await screen.findByText("Called before a spike");
+    const sort = screen.getByLabelText("Sort");
+    expect(within(sort).getByRole("option", { name: "Strongest signal" })).toBeInTheDocument();
+    await user.selectOptions(sort, "gain");
+    await waitFor(() => expect(api.adminFetch.mock.calls.some(([u]) => String(u).includes("sort=gain"))).toBe(true));
+    await user.type(screen.getByLabelText("Search predictions"), "ring");
+    await waitFor(() => expect(api.adminFetch.mock.calls.some(([u]) => String(u).includes("q=ring") && String(u).includes("sort=gain"))).toBe(true));
+    // "Strongest signal" is the model's score: not offered for the control group, and a chosen one falls back.
+    await user.selectOptions(sort, "score");
+    await user.selectOptions(screen.getByLabelText("Strategy"), "control");
+    expect(within(screen.getByLabelText("Sort")).queryByRole("option", { name: "Strongest signal" })).toBeNull();
+    expect(screen.getByLabelText("Sort")).toHaveValue("newest");
+    await waitFor(() => {
+      const last = String(api.adminFetch.mock.calls.at(-1)?.[0]);
+      expect(last).toContain("strategy=control");
+      expect(last).not.toContain("sort=");
+    });
+  });
+
+  it("prediction record: each checkpoint's date, price and change, readable without hovering", async () => {
+    const user = userEvent.setup();
+    show("/admin_dashboard/market-intel/results");
+    const table = await screen.findByRole("region", { name: "Prediction results" });
+    await user.click(within(table).getByRole("button", { name: "Details for Ragavan, Nimble Pilferer" }));
+    const checks = await screen.findByRole("table", { name: "Price at each checkpoint" });
+    const rows = within(checks).getAllByRole("row");
+    expect(within(rows[1]).getByText("1 day")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("$52.00")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("+4.0%")).toBeInTheDocument();
+    expect(within(rows[2]).getByText("Yes")).toBeInTheDocument();
+    expect(within(rows[3]).getByText("Not checked yet")).toBeInTheDocument();
   });
 
   it("inventory opportunities: owned cards with suggestions, and where to buy", async () => {

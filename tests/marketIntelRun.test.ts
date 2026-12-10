@@ -16,7 +16,9 @@ import { addDaysIso } from "../src/admin/utils/marketIntel";
 // a failed purchase-price lookup is retried alone, and the admin views read
 // it all back.
 
-const MIGRATION = readFileSync(new URL("../supabase/migrations/20261209210000_market_intelligence.sql", import.meta.url), "utf8");
+const MIGRATION = ["20261209210000_market_intelligence.sql", "20261210180000_market_intel_results_sort.sql"]
+  .map((f) => readFileSync(new URL(`../supabase/migrations/${f}`, import.meta.url), "utf8"))
+  .join("\n");
 const STANDINS = `
 create role anon; create role authenticated; create role service_role;
 create schema auth; create table auth.users (id uuid primary key);

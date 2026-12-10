@@ -5,6 +5,7 @@ import {
   compareRates,
   daysBetween,
   estimatedProfitCents,
+  isMiResultSort,
   maxBuyCents,
   miSettingsFromRow,
   seriesKey,
@@ -489,12 +490,15 @@ export function resultsFilters(q: Record<string, unknown>) {
     const n = Number(v);
     return Number.isInteger(n) && n >= 0 ? Math.min(n, max) : d;
   };
+  const search = typeof q.q === "string" ? q.q.trim().slice(0, 100) : "";
   return {
     strategy: pick(q.strategy, STRATEGIES) ?? "model",
     outcome: pick(q.outcome, OUTCOMES),
     stage: pick(q.stage, STAGES),
     from: day(q.from),
     to: day(q.to),
+    sort: isMiResultSort(q.sort) ? q.sort : "newest",
+    q: search || undefined,
     limit: int(q.limit, 100, 500),
     offset: int(q.offset, 0, 1_000_000),
   };
@@ -502,9 +506,17 @@ export function resultsFilters(q: Record<string, unknown>) {
 
 export async function resultsView(ctx: MiCtx, q: Record<string, unknown>) {
   const f = resultsFilters(q);
-  const [list, accuracyRaw] = await Promise.all([listPredictions(ctx, f), ctx.db.rpc<Row>("mi_accuracy", {})]);
+  const [list, accuracyRaw, runs] = await Promise.all([listPredictions(ctx, f), ctx.db.rpc<Row>("mi_accuracy", {}), runsOf(ctx, 7)]);
   const accuracy = toAccuracy(accuracyRaw);
-  return { filters: f, total: list.total, rows: list.rows, outcomes: accuracy.outcomes, trades: accuracy.trades };
+  return {
+    filters: f,
+    // The latest price day, for "day N of 30".
+    priceDate: currentDay(runs),
+    total: list.total,
+    rows: list.rows,
+    outcomes: accuracy.outcomes,
+    trades: accuracy.trades,
+  };
 }
 
 export async function inventoryView(ctx: MiCtx) {

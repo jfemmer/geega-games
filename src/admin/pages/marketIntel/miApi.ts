@@ -9,6 +9,7 @@ import type {
   MiPosition,
   MiPrediction,
   MiReport,
+  MiResultSort,
   MiRun,
   MiSetTrend,
   MiSettings,
@@ -50,7 +51,9 @@ export interface TrendsData {
 }
 
 export interface ResultsData {
-  filters: { strategy: MiStrategy; outcome?: MiOutcome; stage?: MiStage; limit: number; offset: number };
+  filters: { strategy: MiStrategy; outcome?: MiOutcome; stage?: MiStage; sort: MiResultSort; q?: string; limit: number; offset: number };
+  /** The latest price day (null before the first completed run). */
+  priceDate: string | null;
   total: number;
   rows: MiPrediction[];
   outcomes: MiAccuracy["outcomes"];
