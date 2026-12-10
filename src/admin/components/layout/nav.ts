@@ -1,11 +1,22 @@
 import type { IconName } from "../ui/Icon";
 import { ADMIN_BASE } from "../../hooks/useRouter";
+import { MI_ADMIN_BASE, MI_SUBSECTIONS } from "../../utils/marketIntel";
+
+export interface NavChild {
+  key: string;
+  label: string;
+  path: string;
+}
 
 export interface NavItem {
   key: string;
   label: string;
   icon: IconName;
   path: string;
+  /** Shown under the item while its section is open. */
+  children?: NavChild[];
+  /** Only the store owner (role "admin") sees it; the API enforces the same. */
+  ownerOnly?: boolean;
 }
 
 export const NAV_ITEMS: NavItem[] = [
@@ -99,6 +110,18 @@ export const NAV_ITEMS: NavItem[] = [
     path: `${ADMIN_BASE}/market-insights`,
   },
   {
+    key: "market-intel",
+    label: "Market Intelligence",
+    icon: "target",
+    path: MI_ADMIN_BASE,
+    ownerOnly: true,
+    children: MI_SUBSECTIONS.map((s) => ({
+      key: s.key,
+      label: s.label,
+      path: s.key === "overview" ? MI_ADMIN_BASE : `${MI_ADMIN_BASE}/${s.key}`,
+    })),
+  },
+  {
     key: "sale",
     label: "Storewide Sale",
     icon: "sparkle",
@@ -142,6 +165,11 @@ export const NAV_ITEMS: NavItem[] = [
   },
 ];
 
+/** The items this role sees (owner-only ones only for "admin"). */
+export function navItemsFor(role: string | null): NavItem[] {
+  return NAV_ITEMS.filter((item) => !item.ownerOnly || role === "admin");
+}
+
 export const SECTION_TITLES: Record<string, string> = {
   overview: "Overview",
   inventory: "Inventory",
@@ -162,6 +190,7 @@ export const SECTION_TITLES: Record<string, string> = {
   users: "Users",
   trends: "Trends",
   "market-insights": "Market Insights",
+  "market-intel": "Market Intelligence",
   sale: "Storewide Sale",
   "yard-sale": "Yard Sale Mode",
   vacation: "Vacation Mode",

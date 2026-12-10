@@ -25,6 +25,8 @@ import { MarketingPage } from "./pages/MarketingPage";
 import { UsersPage } from "./pages/UsersPage";
 import { TrendsPage } from "./pages/TrendsPage";
 import { MarketInsightsPage } from "./pages/MarketInsightsPage";
+import { MarketIntelPage } from "./pages/marketIntel/MarketIntelPage";
+import { MI_SUBSECTIONS, miSubsectionOf } from "./utils/marketIntel";
 import { StorewideSalePage } from "./pages/StorewideSalePage";
 import { VacationModePage } from "./pages/VacationModePage";
 import { CheckoutSettingsPage } from "./pages/CheckoutSettingsPage";
@@ -82,6 +84,10 @@ function AdminDashboard() {
   }, [path]);
 
   const breadcrumb = [SECTION_TITLES[section] ?? "Overview"];
+  if (section === "market-intel") {
+    const sub = miSubsectionOf(path);
+    if (sub !== "overview") breadcrumb.push(MI_SUBSECTIONS.find((s) => s.key === sub)?.label ?? "");
+  }
 
   function renderPage() {
     switch (section) {
@@ -134,6 +140,8 @@ function AdminDashboard() {
         return <TrendsPage />;
       case "market-insights":
         return <MarketInsightsPage query={query} onNavigate={navigate} />;
+      case "market-intel":
+        return <MarketIntelPage path={path} onNavigate={navigate} />;
       case "sale":
         return <StorewideSalePage />;
       case "yard-sale":
@@ -158,6 +166,7 @@ function AdminDashboard() {
     <ToastProvider>
       <AdminLayout
         activeKey={section}
+        activePath={path}
         breadcrumb={breadcrumb}
         onNavigate={navigate}
       >

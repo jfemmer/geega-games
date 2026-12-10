@@ -6180,3 +6180,153 @@ html.gg-tv { font-size: clamp(16px, 1.05vw, 26px); }
   .gg-price-alerts .gg-section__head .gg-tabs { width: 100%; }
   .gg-price-alert__rise { flex-direction: column; align-items: flex-end; gap: 2px; }
 }
+
+/* ------------------------------------------------------------------ *
+ * Market Intelligence (owner only) — src/admin/pages/marketIntel/
+ * ------------------------------------------------------------------ */
+
+/* Sidebar subsections under an open section. */
+.gg-navgroup { display: flex; flex-direction: column; }
+.gg-navsub { list-style: none; margin: 2px 0 6px; padding: 0 0 0 30px; display: flex; flex-direction: column; gap: 1px; }
+.gg-navsub__link {
+  width: 100%; text-align: left; background: none; border: 0; cursor: pointer;
+  color: rgba(255, 255, 255, 0.66); font: inherit; font-size: 0.84rem; padding: 6px 10px; border-radius: 8px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.gg-navsub__link:hover { background: rgba(255, 255, 255, 0.07); color: #fff; }
+.gg-navsub__link--active { color: #fff; background: rgba(168, 0, 255, 0.18); font-weight: 600; }
+.gg-navsub__link:focus-visible { outline: 2px solid var(--gg-gold-soft); outline-offset: 1px; }
+
+.gg-mi { gap: 16px; }
+.gg-mi-tabs { overflow-x: auto; -webkit-overflow-scrolling: touch; margin-top: -6px; padding-bottom: 2px; }
+.gg-mi-tabs .gg-tabs { flex-wrap: nowrap; }
+.gg-mi-tabs .gg-tab { white-space: nowrap; }
+.gg-mi-note {
+  display: flex; gap: 8px; align-items: flex-start; padding: 10px 14px; border-radius: var(--gg-radius-sm);
+  background: var(--gg-brand-tint); color: var(--gg-text-soft); font-size: 0.86rem; line-height: 1.45;
+}
+.gg-mi-note svg { flex: 0 0 auto; margin-top: 2px; color: var(--gg-brand); }
+.gg-mi-asof { margin: 0; }
+.gg-mi-lead { margin: 0 0 12px; color: var(--gg-text-soft); }
+.gg-mi-foot { margin: 12px 0 0; line-height: 1.5; }
+.gg-mi-more { display: flex; justify-content: flex-end; margin-top: 8px; }
+.gg-mi-warn { margin: 10px 0 0; color: var(--gg-warning); font-size: 0.86rem; }
+.gg-mi-stack { display: inline-flex; flex-direction: column; gap: 3px; align-items: flex-start; }
+.gg-mi-right { text-align: right; }
+.gg-mi-stack.gg-mi-right { align-items: flex-end; }
+.gg-mi-badges { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.gg-mi-pos { color: var(--gg-success); font-weight: 600; }
+.gg-mi-neg { color: var(--gg-danger); font-weight: 600; }
+.gg-mi-card__img { width: 34px; height: 47px; }
+.gg-mi-link {
+  background: none; border: 0; padding: 0; font: inherit; font-size: 0.8rem; color: var(--gg-brand); cursor: pointer;
+  text-align: left; text-decoration: underline; text-underline-offset: 2px;
+}
+.gg-mi-links { display: inline-flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.gg-mi-loading { opacity: 0.55; transition: opacity 0.15s; }
+
+.gg-mi-run { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; color: var(--gg-text-soft); line-height: 1.5; }
+.gg-mi-run > span:last-child { flex: 1 1 260px; min-width: 0; }
+.gg-mi-runs { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.gg-mi-runs li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; font-size: 0.9rem; }
+.gg-mi-runs__status { font-size: 0.78rem; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--gg-surface-3); }
+.gg-mi-runs__status--completed { color: var(--gg-success); }
+.gg-mi-runs__status--failed { color: var(--gg-danger); }
+
+/* Checkpoint chips. */
+.gg-mi-checks { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.gg-mi-check {
+  display: inline-flex; flex-direction: column; align-items: center; min-width: 42px; padding: 3px 5px;
+  border-radius: 6px; border: 1px solid var(--gg-line); background: var(--gg-surface-2); font-size: 0.72rem; line-height: 1.2;
+}
+.gg-mi-check__h { color: var(--gg-text-faint); }
+.gg-mi-check__v { font-weight: 600; font-variant-numeric: tabular-nums; }
+.gg-mi-check--pending { opacity: 0.55; }
+.gg-mi-check--up .gg-mi-check__v { color: var(--gg-success); }
+.gg-mi-check--down .gg-mi-check__v { color: var(--gg-danger); }
+.gg-mi-check--hit { background: rgba(47, 143, 91, 0.12); border-color: rgba(47, 143, 91, 0.45); }
+.gg-mi-check--hit .gg-mi-check__v { color: var(--gg-success); }
+
+/* Outcome summary (Prediction Results). */
+.gg-mi-summary { list-style: none; margin: 0 0 16px; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.gg-mi-summary li { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--gg-line); border-radius: var(--gg-radius-sm); background: var(--gg-surface-2); }
+.gg-mi-summary__value { font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.gg-mi-summary__label { font-weight: 600; font-size: 0.84rem; }
+.gg-mi-summary__hint { color: var(--gg-text-faint); font-size: 0.76rem; line-height: 1.35; }
+
+/* Small comparison tables. */
+.gg-mi-tablewrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.gg-mi-mini { min-width: 560px; }
+.gg-mi-mini th[scope="row"] { font-weight: 600; text-align: left; white-space: nowrap; }
+
+/* Strategy cards (Simulated Portfolio). */
+.gg-mi-strats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.gg-mi-strat { padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; }
+.gg-mi-strat__title { margin: 0; font-size: 1rem; }
+.gg-mi-strat__desc { margin: 0; line-height: 1.4; }
+
+/* Definition lists (detail drawer, portfolio cards). */
+.gg-mi-dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; font-size: 0.9rem; }
+.gg-mi-dl dt { color: var(--gg-text-soft); }
+.gg-mi-dl dd { margin: 0; min-width: 0; }
+.gg-mi-dl--compact { grid-template-columns: 1fr; gap: 4px; }
+.gg-mi-dl--compact > div { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px dashed var(--gg-line); padding-bottom: 3px; }
+.gg-mi-dl--compact > div:last-child { border-bottom: 0; }
+.gg-mi-detail { display: flex; flex-direction: column; gap: 14px; }
+.gg-mi-h3 { margin: 6px 0 0; font-size: 0.95rem; }
+.gg-mi-hash { font-family: var(--gg-mono); font-size: 0.76rem; word-break: break-all; }
+.gg-mi-why { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.gg-mi-spark { margin: 4px 0 0; }
+.gg-mi-spark svg { width: 100%; height: 80px; display: block; }
+.gg-mi-spark__line { fill: none; stroke: var(--gg-brand); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.gg-mi-spark__entry { stroke: var(--gg-text-faint); stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+.gg-mi-spark__target { stroke: var(--gg-success); stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
+
+.gg-mi-sources { margin: 12px 0 0; padding-left: 18px; font-size: 0.86rem; color: var(--gg-text-soft); display: grid; gap: 2px; }
+.gg-mi-versions { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: 0.88rem; }
+.gg-mi-params { display: block; margin-top: 3px; font-family: var(--gg-mono); font-size: 0.74rem; color: var(--gg-text-soft); word-break: break-word; }
+
+/* Settings. */
+.gg-mi-settings { display: flex; flex-direction: column; gap: 16px; }
+.gg-mi-settings .gg-check-inline { font-size: 0.92rem; color: var(--gg-text); margin: 4px 0; display: flex; }
+.gg-mi-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.gg-mi-save { display: flex; justify-content: flex-end; gap: 10px; align-items: center; flex-wrap: wrap; }
+.gg-mi-save .gg-field__error { margin: 0 auto 0 0; }
+.gg-mi-howto p { margin: 0 0 10px; line-height: 1.55; color: var(--gg-text-soft); }
+.gg-mi-howto p:last-child { margin-bottom: 0; }
+
+@media (max-width: 1080px) {
+  .gg-mi-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .gg-mi-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 860px) {
+  .gg-mi-strats { grid-template-columns: 1fr; }
+  .gg-mi-why { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .gg-mi-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gg-mi-fields { grid-template-columns: 1fr; }
+  .gg-mi-hide-sm { display: none; }
+  .gg-mi-dl { grid-template-columns: 1fr; gap: 2px; }
+  .gg-mi-dl dd { margin-bottom: 6px; }
+  .gg-mi-dl--compact > div { flex-direction: row; }
+  .gg-mi-check { min-width: 36px; }
+  .gg-mi-save { justify-content: stretch; }
+  .gg-mi-save .gg-btn { flex: 1 1 auto; }
+}
+/* Hidden helper text in a scrolled table stays inside it. */
+.gg-mi .gg-table-wrap { position: relative; }
+.gg-mi-nowrap { white-space: nowrap; }
+.gg-mi-phone-only { display: none; }
+/* Phones: secondary columns hide at this width, so their key facts show
+ * inside the card cell instead, and the compact tables fit without the
+ * dashboard's usual 640px minimum. */
+@media (max-width: 560px) {
+  .gg-mi-phone-only { display: inline-flex; }
+  .gg-mi .gg-table { min-width: 0; }
+  .gg-mi .gg-mi-mini { min-width: 520px; }
+  .gg-mi .gg-mi-card__img { width: 28px; height: 39px; }
+  .gg-mi .gg-mi-nowrap { white-space: normal; }
+  .gg-mi .gg-table th, .gg-mi .gg-table td { padding-left: 6px; padding-right: 6px; }
+  .gg-mi .gg-cardcell { gap: 7px; min-width: 132px; }
+}

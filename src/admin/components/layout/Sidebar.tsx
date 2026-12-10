@@ -1,9 +1,14 @@
 import { Icon } from "../ui/Icon";
-import { NAV_ITEMS } from "./nav";
+import { navItemsFor } from "./nav";
 import { NAV_BADGES, badgeText, type NavBadgeCounts } from "../../utils/navBadges";
+import { useAdminRole } from "../../hooks/useAdminRole";
+
+/** "/admin_dashboard/x?y=1" → "/admin_dashboard/x" */
+const pathOnly = (p: string) => p.split("?")[0].replace(/\/+$/, "");
 
 export function Sidebar({
   activeKey,
+  activePath,
   collapsed,
   mobileOpen,
   counts,
@@ -12,6 +17,8 @@ export function Sidebar({
   onCloseMobile,
 }: {
   activeKey: string;
+  /** The current path, to mark the open subsection. */
+  activePath?: string;
   collapsed: boolean;
   mobileOpen: boolean;
   counts: NavBadgeCounts;
@@ -19,6 +26,7 @@ export function Sidebar({
   onToggleCollapse: () => void;
   onCloseMobile: () => void;
 }) {
+  const role = useAdminRole();
   return (
     <>
       {mobileOpen && (
@@ -54,13 +62,15 @@ export function Sidebar({
         </div>
 
         <nav className="gg-sidebar__nav">
-          {NAV_ITEMS.map((item) => {
+          {navItemsFor(role).map((item) => {
             const badgeDef = NAV_BADGES[item.key];
             const badge = badgeDef ? counts[badgeDef.count] : 0;
             const active = activeKey === item.key;
+            const children = item.children && active && !collapsed ? item.children : null;
+            const here = pathOnly(activePath ?? "");
             return (
+              <div key={item.key} className="gg-navgroup">
               <button
-                key={item.key}
                 className={`gg-navlink ${active ? "gg-navlink--active" : ""}`}
                 onClick={() => {
                   onNavigate(item.path);
@@ -89,6 +99,28 @@ export function Sidebar({
                   </>
                 )}
               </button>
+              {children && (
+                <ul className="gg-navsub" aria-label={item.label}>
+                  {children.map((child) => {
+                    const current = here === child.path;
+                    return (
+                      <li key={child.key}>
+                        <button
+                          className={`gg-navsub__link ${current ? "gg-navsub__link--active" : ""}`}
+                          aria-current={current ? "page" : undefined}
+                          onClick={() => {
+                            onNavigate(child.path);
+                            onCloseMobile();
+                          }}
+                        >
+                          {child.label}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              </div>
             );
           })}
         </nav>
