@@ -57,13 +57,18 @@ beforeEach(() => {
   for (const t of [
     "biz_settings", "biz_time_entries", "biz_transactions", "biz_import_batches", "biz_import_lines", "biz_rules", "biz_paydays",
     "biz_recurring_expenses", "biz_obligations", "biz_accounts", "biz_automation_runs", "biz_balance_snapshots", "admin_audit_log", "orders",
-    "biz_categories", "biz_resets", "biz_rate_history", "sell_submissions",
+    "biz_categories", "biz_resets", "biz_rate_history", "sell_submissions", "biz_mileage_trips", "biz_mileage_rates",
   ]) state.tables[t] = [];
   state.tables.biz_settings = [{ id: true, hourly_target_cents: 2000, payday_weekday: 5 }];
   state.tables.biz_accounts = [{ id: accountId, name: "Checking", kind: "bank", counts_as_cash: true, sort: 1 }];
   state.unique.biz_import_lines = [{ columns: ["line_hash"] }];
   state.unique.biz_transactions = [{ columns: ["source", "external_ref"], where: (r) => r.external_ref != null }];
   state.unique.biz_paydays = [{ columns: ["period_end"] }];
+  state.unique.biz_mileage_rates = [{ columns: ["effective_from"] }];
+  state.tables.biz_mileage_rates = [
+    { effective_from: "2026-01-01", cents_per_mile: 72.5, source: "IRS Notice 2026-10" },
+    { effective_from: "2026-07-01", cents_per_mile: 76, source: "IRS Announcement 2026-11" },
+  ];
   periodTotals = () => EMPTY_TOTALS;
   state.rpc.biz_timer_op = (args) => {
     timerCalls.push(args);
@@ -283,6 +288,63 @@ describe("expenses", () => {
       expect.objectContaining({ label: "GG-1042 · Sam L.", purchaseCents: 30000, costsCents: 1500 }),
     ]);
     expect(res.body.accounts).toEqual([{ id: accountId, name: "Checking" }]);
+  });
+});
+
+describe("mileage", () => {
+  const thisYear = new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" }).slice(0, 4);
+
+  it("logs trips, prices each at the IRS rate on its date, and audits it", async () => {
+    let res = await post({ action: "trip.save", tripOn: "2026-06-30", miles: "12.5", purpose: "Post office", year: 2026 });
+    expect(res.statusCode).toBe(200);
+    res = await post({ action: "trip.save", tripOn: "2026-07-01", miles: 100, purpose: "  Buying a collection  ", destination: "Lincoln, NE", year: 2026 });
+    const body = res.body as { year: number; summary: { year: { miles: number; deductionCents: number } }; trips: { tripOn: string; centsPerMile: number; deductionCents: number; purpose: string }[] };
+    expect(body.year).toBe(2026);
+    // 12.5 × 72.5¢ + 100 × 76¢ = 906.25¢ + 7,600¢ → $85.06
+    expect(body.summary.year).toMatchObject({ miles: 112.5, deductionCents: 8506 });
+    expect(body.trips.map((t) => [t.tripOn, t.centsPerMile, t.deductionCents, t.purpose])).toEqual([
+      ["2026-07-01", 76, 7600, "Buying a collection"],
+      ["2026-06-30", 72.5, 906, "Post office"],
+    ]);
+    expect(state.tables.admin_audit_log.map((a) => a.action)).toEqual(["business.mileage_trip_added", "business.mileage_trip_added"]);
+
+    const id = state.tables.biz_mileage_trips[0].id as string;
+    res = await post({ action: "trip.save", id, tripOn: "2026-06-30", miles: 14, purpose: "Post office", year: 2026 });
+    expect(state.tables.biz_mileage_trips[0].miles).toBe(14);
+    res = await post({ action: "trip.void", id, reason: "Personal errand", year: 2026 });
+    expect((res.body as { trips: unknown[] }).trips).toHaveLength(1);
+    expect(state.tables.biz_mileage_trips[0]).toMatchObject({ void_reason: "Personal errand" });
+    expect((await post({ action: "trip.void", id, reason: "again" })).statusCode).toBe(404);
+  });
+
+  it.each([
+    ["no miles", { miles: 0 }],
+    ["too many miles", { miles: 2500 }],
+    ["miles that aren't a number", { miles: "far" }],
+    ["no purpose", { purpose: "  " }],
+    ["a future date", { tripOn: "2999-01-01" }],
+  ])("refuses a trip with %s", async (_label, change) => {
+    const res = await post({ action: "trip.save", tripOn: "2026-07-01", miles: 10, purpose: "Bank deposit", ...change });
+    expect(res.statusCode).toBe(400);
+    expect(state.tables.biz_mileage_trips).toHaveLength(0);
+  });
+
+  it("adds next year's IRS rate when it's announced, and keeps at least one", async () => {
+    let res = await call("GET", { query: { view: "mileage" } });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toMatchObject({ year: Number(thisYear), rateToday: 76 });
+    expect((await post({ action: "mileageRate.save", effectiveFrom: "2027-01-01", centsPerMile: "seventy" })).statusCode).toBe(400);
+    expect((await post({ action: "mileageRate.save", effectiveFrom: "2027-01-01", centsPerMile: 72.555 })).statusCode).toBe(400);
+    res = await post({ action: "mileageRate.save", effectiveFrom: "2027-01-01", centsPerMile: 72.55, source: "IRS notice" });
+    expect(res.statusCode).toBe(200);
+    expect((res.body as { rates: { effectiveFrom: string; centsPerMile: number }[] }).rates[0]).toMatchObject({ effectiveFrom: "2027-01-01", centsPerMile: 72.55 });
+    // Saving the same date again corrects it rather than adding a second.
+    await post({ action: "mileageRate.save", effectiveFrom: "2027-01-01", centsPerMile: 73 });
+    expect(state.tables.biz_mileage_rates.filter((r) => r.effective_from === "2027-01-01")).toHaveLength(1);
+    await post({ action: "mileageRate.delete", effectiveFrom: "2027-01-01" });
+    await post({ action: "mileageRate.delete", effectiveFrom: "2026-07-01" });
+    expect((await post({ action: "mileageRate.delete", effectiveFrom: "2026-01-01" })).statusCode).toBe(400);
+    expect((await call("GET", { query: { view: "mileage", year: "1999" } })).statusCode).toBe(400);
   });
 });
 

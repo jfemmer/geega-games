@@ -9,7 +9,8 @@ import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
 // with the work they were recorded for, counted time can never overlap, the
 // timer state machine (manual, packing, long sessions, offline-queued)
 // behaves, the money totals add up, the financial reset and COGS work, and the
-// rollbacks undo it all.
+// rollbacks undo it all. The mileage log (20261210080000) keeps trips and
+// IRS rates by date, reachable only by the service role.
 
 const MIGRATION = readFileSync(
   new URL("../supabase/migrations/20261210050000_business_management.sql", import.meta.url),
@@ -27,6 +28,8 @@ const ROLLBACK = readFileSync(
   new URL("../supabase/rollbacks/20261210050000_business_management.down.sql", import.meta.url),
   "utf8",
 );
+const MILEAGE = readFileSync(new URL("../supabase/migrations/20261210080000_business_mileage.sql", import.meta.url), "utf8");
+const MILEAGE_ROLLBACK = readFileSync(new URL("../supabase/rollbacks/20261210080000_business_mileage.down.sql", import.meta.url), "utf8");
 const SIMPLIFY_ROLLBACK = readFileSync(
   new URL("../supabase/rollbacks/20261210070000_business_jobs_packing_expenses.down.sql", import.meta.url),
   "utf8",
@@ -117,6 +120,8 @@ beforeAll(async () => {
   await db.exec(HARDENING);
   await db.exec(SIMPLIFY);
   await db.exec(SIMPLIFY); // safe to run twice
+  await db.exec(MILEAGE);
+  await db.exec(MILEAGE);
 });
 afterAll(() => db?.close());
 
@@ -161,6 +166,8 @@ describe("business migration: setup and access", () => {
         expect(await errorOf("select * from public.biz_settings")).toMatch(/permission denied/);
         expect(await errorOf("select * from public.biz_time_entries")).toMatch(/permission denied/);
         expect(await errorOf("select * from public.biz_transactions")).toMatch(/permission denied/);
+        expect(await errorOf("select * from public.biz_mileage_trips")).toMatch(/permission denied/);
+        expect(await errorOf("select * from public.biz_mileage_rates")).toMatch(/permission denied/);
         expect(await errorOf(`select public.biz_timer_op('${OWNER}', 'state', '{}')`)).toMatch(/permission denied/);
         expect(await errorOf("select public.biz_position()")).toMatch(/permission denied/);
       });
@@ -729,7 +736,38 @@ describe("money totals", () => {
   });
 });
 
+describe("mileage log", () => {
+  it("starts with the IRS business rates by the date they took effect, including the mid-2026 change", async () => {
+    expect(await all("select effective_from::text d, cents_per_mile::float8 c from public.biz_mileage_rates order by 1")).toEqual([
+      { d: "2025-01-01", c: 70 },
+      { d: "2026-01-01", c: 72.5 },
+      { d: "2026-07-01", c: 76 },
+    ]);
+    expect(await errorOf("insert into public.biz_mileage_rates (effective_from, cents_per_mile) values ('2027-01-01', 0)")).toMatch(/check/);
+  });
+
+  it("keeps each trip's date, miles to a tenth, purpose and destination — and voids instead of deleting", async () => {
+    const trip = await one(
+      "insert into public.biz_mileage_trips (trip_on, miles, purpose, destination) values ('2026-07-15', 42.25, 'Picked up a collection', 'Lincoln, NE') returning id, miles::float8 m",
+    );
+    expect(trip.m).toBe(42.3);
+    expect(await errorOf("insert into public.biz_mileage_trips (trip_on, miles, purpose) values ('2026-07-15', 0, 'x')")).toMatch(/check/);
+    expect(await errorOf("insert into public.biz_mileage_trips (trip_on, miles, purpose) values ('2026-07-15', 12, '   ')")).toMatch(/check/);
+    expect(await errorOf("insert into public.biz_mileage_trips (trip_on, miles, purpose) values ('2026-07-15', 2500, 'x')")).toMatch(/check/);
+    expect(await errorOf("update public.biz_mileage_trips set voided_at = now() where id = $1", [trip.id])).toMatch(/biz_mileage_trips_void/);
+    expect(await errorOf("update public.biz_mileage_trips set voided_at = now(), void_reason = 'Duplicate' where id = $1", [trip.id])).toBeNull();
+    await db.exec("delete from public.biz_mileage_trips");
+  });
+});
+
 describe("rollback", () => {
+  it("undoes the mileage log on its own", async () => {
+    await db.exec(MILEAGE_ROLLBACK);
+    expect((await one("select count(*)::int n from information_schema.tables where table_name like 'biz\\_mileage%'")).n).toBe(0);
+    await db.exec(MILEAGE);
+    expect((await one("select count(*)::int n from public.biz_mileage_rates")).n).toBe(3);
+  });
+
   it("undoes the packing / per-job-rate change and puts the previous behavior back", async () => {
     await db.exec("insert into public.biz_transactions (occurred_on, kind, amount_cents, expense_category) values ('2026-06-01', 'expense', 4012, 'fuel')");
     await db.exec(SIMPLIFY_ROLLBACK);
@@ -746,6 +784,7 @@ describe("rollback", () => {
   });
 
   it("removes everything it added and nothing else", async () => {
+    await db.exec(MILEAGE_ROLLBACK);
     await db.exec(ROLLBACK);
     expect(
       (await one("select count(*)::int n from information_schema.tables where table_schema = 'public' and table_name like 'biz\\_%'")).n,
@@ -755,6 +794,7 @@ describe("rollback", () => {
     // And both can be applied again afterwards.
     await db.exec(MIGRATION);
     await db.exec(SIMPLIFY);
+    await db.exec(MILEAGE);
     expect((await one("select count(*)::int n from public.biz_categories")).n).toBe(27);
     expect((await one("select label from public.biz_categories where key = 'order_fulfillment'")).label).toBe("Packing and shipping orders");
   });

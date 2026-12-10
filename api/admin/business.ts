@@ -10,6 +10,7 @@ import {
   expensesView,
   loadSettings,
   lookups,
+  mileageView,
   moneyView,
   overviewView,
   paydayView,
@@ -31,6 +32,7 @@ import {
   lineHashInput,
   localDate,
   nextOccurrence,
+  parseMiles,
   payPeriodOf,
   settingsToRow,
   suggestFor,
@@ -44,6 +46,7 @@ import {
 //
 //   GET  ?view=timer | lookups | overview | payday | expenses | money | projects | settings
 //        ?view=time&start=<iso>&end=<iso>
+//        ?view=mileage[&year=YYYY]
 //   POST { action, ... }   (see ACTIONS below)
 //
 // Everything is read and written with the service-role key through the
@@ -54,7 +57,7 @@ import {
 
 export const config = { maxDuration: 60 };
 
-const VIEWS = ["timer", "lookups", "overview", "time", "payday", "expenses", "money", "projects", "settings"] as const;
+const VIEWS = ["timer", "lookups", "overview", "time", "payday", "expenses", "mileage", "money", "projects", "settings"] as const;
 type View = (typeof VIEWS)[number];
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -170,6 +173,8 @@ async function readView(db: Db, staff: StaffContext, view: View, q: Record<strin
       return paydayView(db);
     case "expenses":
       return expensesView(db);
+    case "mileage":
+      return mileageView(db, viewYear(q.year));
     case "money":
       return moneyView(db);
     case "projects":
@@ -524,6 +529,67 @@ async function handleAction(db: Db, staff: StaffContext, b: Record<string, unkno
       }
       await audit(staff, "transaction_voided", "biz_transactions", id, before, { void_reason: reason });
       return b.view === "expenses" ? expensesView(db) : moneyView(db);
+    }
+
+    /* ------------------------------ mileage ------------------------------ */
+    // Each answers with the mileage log for the year being shown (year), else the trip's year.
+    case "trip.save": {
+      const id = uuidOrNull(b.id, "trip");
+      const tripOn = date(b.tripOn, "the date of the trip");
+      if (tripOn > localDate()) throw new HttpError(400, "A trip can't be in the future.");
+      if (tripOn < "2000-01-01") throw new HttpError(400, "Choose the date of the trip.");
+      const miles = parseMiles(b.miles);
+      if (miles == null) throw new HttpError(400, "Enter the miles driven (more than 0, up to 2,000).");
+      const row = {
+        trip_on: tripOn,
+        miles,
+        purpose: text(b.purpose, 300, "the business purpose", true),
+        destination: text(b.destination, 200, "where you went"),
+      };
+      if (id) {
+        const before = await must(db.from("biz_mileage_trips").select("*").eq("id", id).is("voided_at", null).maybeSingle(), "trip");
+        if (!before) throw new HttpError(404, "That trip no longer exists.");
+        await must(db.from("biz_mileage_trips").update(row).eq("id", id), "trip");
+        await audit(staff, "mileage_trip_edited", "biz_mileage_trips", id, before, row);
+      } else {
+        const created = (await must(db.from("biz_mileage_trips").insert({ ...row, created_by: me }).select("id").single(), "trip")) as { id: string };
+        await audit(staff, "mileage_trip_added", "biz_mileage_trips", created.id, null, row);
+      }
+      return mileageView(db, viewYear(b.year) ?? Number(tripOn.slice(0, 4)));
+    }
+
+    case "trip.void": {
+      const id = uuid(b.id, "trip");
+      const reason = text(b.reason, 300, "why it's being removed", true);
+      const before = await must(db.from("biz_mileage_trips").select("*").eq("id", id).is("voided_at", null).maybeSingle(), "trip");
+      if (!before) throw new HttpError(404, "That trip no longer exists.");
+      await must(db.from("biz_mileage_trips").update({ voided_at: new Date().toISOString(), void_reason: reason }).eq("id", id), "trip");
+      await audit(staff, "mileage_trip_removed", "biz_mileage_trips", id, before, { void_reason: reason });
+      return mileageView(db, viewYear(b.year));
+    }
+
+    case "mileageRate.save": {
+      // The IRS publishes the business rate each December, occasionally changing it mid-year.
+      const effectiveFrom = date(b.effectiveFrom, "the date the rate takes effect");
+      const rate = typeof b.centsPerMile === "string" ? Number(b.centsPerMile) : b.centsPerMile;
+      // Up to two decimals (72.55¢); compared with a tolerance so 72.55 × 100 isn't refused for floating point.
+      if (typeof rate !== "number" || !Number.isFinite(rate) || rate <= 0 || rate > 300 || Math.abs(Math.round(rate * 100) - rate * 100) > 1e-6) {
+        throw new HttpError(400, "Enter the rate in cents per mile, like 72.5.");
+      }
+      const row = { effective_from: effectiveFrom, cents_per_mile: Math.round(rate * 100) / 100, source: text(b.source, 200, "the source"), created_by: me };
+      await must(db.from("biz_mileage_rates").upsert(row, { onConflict: "effective_from" }), "mileage rate");
+      await audit(staff, "mileage_rate_saved", "biz_mileage_rates", effectiveFrom, null, row);
+      return mileageView(db, viewYear(b.year));
+    }
+
+    case "mileageRate.delete": {
+      const effectiveFrom = date(b.effectiveFrom, "the rate");
+      const all = await rows<{ effective_from: string }>(db.from("biz_mileage_rates").select("effective_from"));
+      if (!all.some((r) => r.effective_from === effectiveFrom)) throw new HttpError(404, "That rate no longer exists.");
+      if (all.length <= 1) throw new HttpError(400, "Keep at least one mileage rate.");
+      await must(db.from("biz_mileage_rates").delete().eq("effective_from", effectiveFrom), "mileage rate");
+      await audit(staff, "mileage_rate_deleted", "biz_mileage_rates", effectiveFrom);
+      return mileageView(db, viewYear(b.year));
     }
 
     /* ------------------------------ imports ------------------------------ */
@@ -907,6 +973,15 @@ async function handleAction(db: Db, staff: StaffContext, b: Record<string, unkno
 function oneOfCategory(v: unknown): string {
   if (typeof v !== "string" || !/^[a-z0-9_]{2,40}$/.test(v)) throw new HttpError(400, "Choose a work category.");
   return v;
+}
+
+/** A year to show (2000 through next year), or undefined for the current one. */
+function viewYear(v: unknown): number | undefined {
+  if (v === undefined || v === null || v === "") return undefined;
+  const y = typeof v === "string" ? Number(v) : v;
+  const max = Number(localDate().slice(0, 4)) + 1;
+  if (typeof y !== "number" || !Number.isInteger(y) || y < 2000 || y > max) throw new HttpError(400, "Choose a year.");
+  return y;
 }
 
 /** The day a payment to the owner happened: a real date, and never in the future. */

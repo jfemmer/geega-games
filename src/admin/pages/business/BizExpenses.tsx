@@ -4,11 +4,13 @@ import { Button } from "../../components/ui/Button";
 import { Badge } from "../../components/ui/Badge";
 import { Modal } from "../../components/ui/Modal";
 import { Icon, type IconName } from "../../components/ui/Icon";
+import { Tabs } from "../../components/ui/Nav";
 import { ErrorState, TableSkeleton } from "../../components/ui/States";
 import { useToast } from "../../hooks/useToast";
 import { EXPENSE_CATEGORIES, expenseCategoryLabel, localDate, money, type ExpenseCategory, type Period } from "../../utils/business";
 import { bizAction, useBizView } from "./bizApi";
 import { Kpi, Meter, MoneyField } from "./BizBits";
+import { BizMileage } from "./BizMileage";
 
 // Expenses: everything the business spends — inventory (cards and product),
 // gas, supplies, postage, software… Add one in a few taps; see this month and
@@ -74,13 +76,30 @@ const keyOfRow = (row: ExpenseRow): PickKey => (row.kind === "collection_purchas
 const HINTS: Partial<Record<PickKey, string>> = {
   inventory:
     "Cards or product bought to sell. Counted as inventory, not an expense — it comes off profit when those cards sell. Bought through Buying Leads? It's already counted, so don't add it here.",
-  fuel: "Gas for business driving. If a trip's gas is already in a buying lead's costs, don't add it again.",
+  fuel: "Gas for business driving. Deducting mileage for this car (Mileage tab)? Then don't log its gas too — the mileage rate already covers it. Also skip gas that's already in a buying lead's costs.",
 };
 
 const SHORT_DATE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const shortDate = (ymd: string) => SHORT_DATE.format(new Date(`${ymd}T12:00:00Z`));
 
+const MODES = [
+  { key: "expenses", label: "Expenses" },
+  { key: "mileage", label: "Mileage" },
+] as const;
+
 export function BizExpenses() {
+  const [mode, setMode] = useState<(typeof MODES)[number]["key"]>("expenses");
+  return (
+    <div className="gg-biz-stack">
+      <div className="gg-biz-subtabs">
+        <Tabs items={MODES.map((m) => ({ key: m.key, label: m.label }))} active={mode} onChange={(k) => setMode(k as typeof mode)} ariaLabel="Expenses or mileage" />
+      </div>
+      {mode === "expenses" ? <ExpensesPanel /> : <BizMileage />}
+    </div>
+  );
+}
+
+function ExpensesPanel() {
   const { data, error, reload, setData } = useBizView<ExpensesData>("expenses");
   const [editing, setEditing] = useState<ExpenseRow | null>(null);
   const [removing, setRemoving] = useState<ExpenseRow | null>(null);

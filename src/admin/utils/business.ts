@@ -1416,6 +1416,119 @@ export function kindFitsDirection(kind: TxnKind, amountCents: number): boolean {
 }
 
 /* ------------------------------------------------------------------ *
+ * Mileage (IRS standard mileage deduction)
+ * ------------------------------------------------------------------ */
+
+export interface MileageRate {
+  /** YYYY-MM-DD the rate took effect. */
+  effectiveFrom: string;
+  /** Cents per business mile, e.g. 72.5. */
+  centsPerMile: number;
+  source?: string | null;
+}
+
+export interface MileageTrip {
+  id: string;
+  tripOn: string;
+  miles: number;
+  purpose: string;
+  destination: string | null;
+}
+
+/** The business rate in effect on `date` (YYYY-MM-DD): the latest one that took effect on or before it. */
+export function mileageRateAt(rates: MileageRate[], date: string): number | null {
+  let best: MileageRate | null = null;
+  for (const r of rates) if (r.effectiveFrom <= date && (!best || r.effectiveFrom > best.effectiveFrom)) best = r;
+  return best ? best.centsPerMile : null;
+}
+
+// Exact integer arithmetic: tenths of a mile × hundredths of a cent = thousandths of a cent.
+const tenthsOf = (miles: number) => Math.round(miles * 10);
+const hundredthsOf = (cents: number) => Math.round(cents * 100);
+
+/** One trip's deduction in cents (miles × cents per mile, rounded to the cent). */
+export function tripDeductionCents(miles: number, centsPerMile: number): number {
+  return Math.round((tenthsOf(miles) * hundredthsOf(centsPerMile)) / 1000);
+}
+
+export interface MileageSummary {
+  trips: number;
+  miles: number;
+  /** Each trip priced at the rate on its own date; rounded once, at the end. */
+  deductionCents: number;
+  /** Trips dated before the earliest rate on file (not priced). */
+  unratedTrips: number;
+  /** Miles at each rate (2026 has two). */
+  byRate: { centsPerMile: number; miles: number }[];
+}
+
+export function mileageSummary(trips: Pick<MileageTrip, "tripOn" | "miles">[], rates: MileageRate[]): MileageSummary {
+  let tenths = 0;
+  let milliCents = 0;
+  let unrated = 0;
+  const byRate = new Map<number, number>();
+  for (const t of trips) {
+    const tripTenths = tenthsOf(t.miles);
+    tenths += tripTenths;
+    const rate = mileageRateAt(rates, t.tripOn);
+    if (rate == null) {
+      unrated += 1;
+      continue;
+    }
+    milliCents += tripTenths * hundredthsOf(rate);
+    byRate.set(rate, (byRate.get(rate) ?? 0) + tripTenths);
+  }
+  return {
+    trips: trips.length,
+    miles: tenths / 10,
+    deductionCents: Math.round(milliCents / 1000),
+    unratedTrips: unrated,
+    byRate: [...byRate].map(([centsPerMile, t]) => ({ centsPerMile, miles: t / 10 })).sort((a, b) => a.centsPerMile - b.centsPerMile),
+  };
+}
+
+/** Miles typed by a person ("12", "12.35", "1,204") → miles to a tenth, or null when it isn't a trip length. */
+export function parseMiles(input: unknown): number | null {
+  const n = typeof input === "number" ? input : typeof input === "string" ? Number(input.replace(/,/g, "").trim()) : NaN;
+  if (!Number.isFinite(n)) return null;
+  const miles = Math.round(n * 10) / 10;
+  return miles > 0 && miles <= 2000 ? miles : null;
+}
+
+/** "42.5 mi" / "1,204 mi". */
+export function milesLabel(miles: number): string {
+  return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }).format(miles)} mi`;
+}
+
+/** "72.5¢". */
+export function centsPerMileLabel(cents: number | null): string {
+  return cents == null ? "—" : `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(cents)}¢`;
+}
+
+/** Common business purposes, offered as one-tap suggestions (any text is fine). */
+export const MILEAGE_PURPOSES = ["Buying a collection", "Show or event", "Post office", "Supplies run", "Bank deposit", "Meeting a customer"] as const;
+
+/** A spreadsheet cell: quoted, and never read as a formula. */
+function csvCell(value: string | number): string {
+  if (typeof value === "number") return String(value);
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+/** The mileage log as CSV for a tax preparer: one row per trip, oldest first, with the rate and deduction, then a total. */
+export function mileageCsv(trips: MileageTrip[], rates: MileageRate[]): string {
+  const rows: (string | number)[][] = [["Date", "Miles", "Business purpose", "Destination", "Rate (cents per mile)", "Deduction ($)"]];
+  const sorted = [...trips].sort((a, b) => (a.tripOn < b.tripOn ? -1 : a.tripOn > b.tripOn ? 1 : 0));
+  for (const t of sorted) {
+    const rate = mileageRateAt(rates, t.tripOn);
+    rows.push([t.tripOn, t.miles, t.purpose, t.destination ?? "", rate ?? "", rate == null ? "" : (tripDeductionCents(t.miles, rate) / 100).toFixed(2)]);
+  }
+  const total = mileageSummary(trips, rates);
+  rows.push(["Total", total.miles, "", "", "", (total.deductionCents / 100).toFixed(2)]);
+  return rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
+}
+
+/* ------------------------------------------------------------------ *
  * Timer (client side)
  * ------------------------------------------------------------------ */
 

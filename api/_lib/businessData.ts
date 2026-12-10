@@ -12,6 +12,8 @@ import {
   goalProgress,
   indicators,
   localDate,
+  mileageRateAt,
+  mileageSummary,
   monthOf,
   numberify,
   payPeriodOf,
@@ -19,12 +21,15 @@ import {
   profitOf,
   projectWeekly,
   quarterOf,
+  tripDeductionCents,
   recurringDueWithin,
   settingsFromRow,
   yearOf,
   type BizCategory,
   type BizSettings,
   type Capital,
+  type MileageRate,
+  type MileageTrip,
   type Period,
   type PeriodTotals,
   type Position,
@@ -567,6 +572,58 @@ export async function expensesView(db: Db, now = new Date()) {
     expenses,
     leadPurchases,
     accounts: accounts.filter((a) => a.active !== false).map(({ id, name }) => ({ id, name })),
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * Mileage
+ * ------------------------------------------------------------------ */
+
+/**
+ * The mileage log for one calendar year (Chicago), each trip priced at the
+ * IRS rate on its date. A tax-deduction estimate: it never feeds profit, cash
+ * or the payday numbers.
+ */
+export async function mileageView(db: Db, year?: number, now = new Date()) {
+  const today = localDate(now);
+  const thisYear = Number(today.slice(0, 4));
+  const y = year ?? thisYear;
+  const [rateRows, tripRows] = await Promise.all([
+    rows<{ effective_from: string; cents_per_mile: number | string; source: string | null }>(
+      db.from("biz_mileage_rates").select("effective_from, cents_per_mile, source").order("effective_from", { ascending: false }),
+    ),
+    rows<{ id: string; trip_on: string; miles: number | string; purpose: string; destination: string | null }>(
+      db
+        .from("biz_mileage_trips")
+        .select("id, trip_on, miles, purpose, destination, created_at")
+        .is("voided_at", null)
+        .gte("trip_on", `${y}-01-01`)
+        .lt("trip_on", `${y + 1}-01-01`)
+        .order("trip_on", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(5000),
+    ),
+  ]);
+  const rates: MileageRate[] = rateRows.map((r) => ({ effectiveFrom: r.effective_from, centsPerMile: Number(r.cents_per_mile), source: r.source }));
+  const trips: MileageTrip[] = tripRows.map((t) => ({ id: t.id, tripOn: t.trip_on, miles: Number(t.miles), purpose: t.purpose, destination: t.destination }));
+  const month = today.slice(0, 7);
+  const latest = rates[0] ?? null;
+  return {
+    year: y,
+    years: [thisYear, thisYear - 1],
+    today,
+    rates,
+    rateToday: mileageRateAt(rates, today),
+    // The IRS announces next year's rate in late December; until it's added, the last one is used.
+    missingRateForThisYear: latest == null || Number(latest.effectiveFrom.slice(0, 4)) < thisYear,
+    summary: {
+      year: mileageSummary(trips, rates),
+      month: y === thisYear ? mileageSummary(trips.filter((t) => t.tripOn.startsWith(month)), rates) : null,
+    },
+    trips: trips.map((t) => {
+      const rate = mileageRateAt(rates, t.tripOn);
+      return { ...t, centsPerMile: rate, deductionCents: rate == null ? null : tripDeductionCents(t.miles, rate) };
+    }),
   };
 }
 

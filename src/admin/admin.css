@@ -6611,3 +6611,13 @@ button.gg-biz-kpi:hover { border-color: var(--gg-line-strong); box-shadow: var(-
   .gg-biz-exp { align-items: flex-start; }
   .gg-biz-exp__icon { width: 32px; height: 32px; }
 }
+
+/* Mileage: purpose suggestions, the IRS-rate form, the year picker. */
+.gg-biz-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.gg-biz-chip { min-height: 36px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--gg-line-strong); background: var(--gg-surface); color: var(--gg-text-soft); font: inherit; font-size: 0.84rem; cursor: pointer; }
+.gg-biz-chip:hover { border-color: var(--gg-brand); color: var(--gg-brand); }
+.gg-biz-chip:focus-visible { outline: 2px solid var(--gg-brand); outline-offset: 2px; }
+.gg-biz-chip--on, .gg-biz-chip--on:hover { background: var(--gg-brand-tint); border-color: var(--gg-brand); color: var(--gg-brand); font-weight: 600; }
+.gg-biz-rateform { display: flex; flex-direction: column; gap: 8px; padding: 12px; margin: 8px 0; border-radius: var(--gg-radius-sm); background: var(--gg-surface-2); border: 1px solid var(--gg-line); }
+.gg-biz-rateform .gg-form-grid { margin-bottom: 0; }
+.gg-biz-yearselect { width: auto; min-height: 36px; padding-top: 4px; padding-bottom: 4px; }

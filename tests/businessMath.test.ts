@@ -11,6 +11,11 @@ import {
   detectWork,
   earnedCents,
   jobRateCents,
+  mileageCsv,
+  mileageRateAt,
+  mileageSummary,
+  parseMiles,
+  tripDeductionCents,
   goalProgress,
   guessMapping,
   hoursLabel,
@@ -501,5 +506,72 @@ describe("timer helpers", () => {
     expect(hoursLabel(59)).toBe("1m");
     expect(earnedCents(5400, 2000)).toBe(3000);
     expect(numberify<{ a: number; b: { c: number[] } }>({ a: 1, b: { c: [2] } })).toEqual({ a: 1, b: { c: [2] } });
+  });
+});
+
+describe("mileage", () => {
+  // The IRS business rates, including 2026's mid-year change.
+  const rates = [
+    { effectiveFrom: "2025-01-01", centsPerMile: 70 },
+    { effectiveFrom: "2026-07-01", centsPerMile: 76 },
+    { effectiveFrom: "2026-01-01", centsPerMile: 72.5 },
+  ];
+
+  it("prices each trip at the rate in effect on its date", () => {
+    expect(mileageRateAt(rates, "2024-12-31")).toBeNull();
+    expect(mileageRateAt(rates, "2025-06-01")).toBe(70);
+    expect(mileageRateAt(rates, "2026-06-30")).toBe(72.5);
+    expect(mileageRateAt(rates, "2026-07-01")).toBe(76);
+    expect(mileageRateAt(rates, "2027-03-01")).toBe(76); // until the 2027 rate is added
+    expect(tripDeductionCents(42.3, 76)).toBe(3215); // $32.148 → $32.15
+    expect(tripDeductionCents(0.1, 72.5)).toBe(7);
+  });
+
+  it("adds a year that spans a rate change exactly, rounding once", () => {
+    const trips = [
+      { tripOn: "2026-03-02", miles: 12.5 },
+      { tripOn: "2026-06-30", miles: 0.3 },
+      { tripOn: "2026-07-01", miles: 100 },
+      { tripOn: "2026-12-09", miles: 33.3 },
+      { tripOn: "2020-01-01", miles: 5 },
+    ];
+    const s = mileageSummary(trips, rates);
+    // 12.8 mi × 72.5¢ = 928¢; 133.3 mi × 76¢ = 10,130.8¢ → 11,058.8¢ → $110.59
+    expect(s).toEqual({
+      trips: 5,
+      miles: 151.1,
+      deductionCents: 11059,
+      unratedTrips: 1,
+      byRate: [
+        { centsPerMile: 72.5, miles: 12.8 },
+        { centsPerMile: 76, miles: 133.3 },
+      ],
+    });
+    // Floating point never creeps in: a thousand 0.1-mile trips are exactly 100 miles.
+    expect(mileageSummary(Array.from({ length: 1000 }, () => ({ tripOn: "2026-08-01", miles: 0.1 })), rates)).toMatchObject({ miles: 100, deductionCents: 7600 });
+  });
+
+  it("reads typed miles to a tenth and refuses what isn't a trip", () => {
+    expect(parseMiles("12")).toBe(12);
+    expect(parseMiles(" 1,204.26 ")).toBe(1204.3);
+    expect(parseMiles(42.25)).toBe(42.3);
+    for (const bad of ["", "abc", 0, -3, 0.04, 2000.1, null, undefined]) expect(parseMiles(bad)).toBeNull();
+  });
+
+  it("exports a log a tax preparer can open, oldest first, safe from spreadsheet formulas", () => {
+    const csv = mileageCsv(
+      [
+        { id: "b", tripOn: "2026-07-02", miles: 40, purpose: "=HYPERLINK(\"x\")", destination: "Lincoln, NE" },
+        { id: "a", tripOn: "2026-06-01", miles: 10.5, purpose: 'Bought a "binder"', destination: null },
+      ],
+      rates,
+    );
+    expect(csv.split("\r\n")).toEqual([
+      '"Date","Miles","Business purpose","Destination","Rate (cents per mile)","Deduction ($)"',
+      '"2026-06-01",10.5,"Bought a ""binder""","",72.5,"7.61"',
+      '"2026-07-02",40,"\'=HYPERLINK(""x"")","Lincoln, NE",76,"30.40"',
+      '"Total",50.5,"","","","38.01"',
+      "",
+    ]);
   });
 });
