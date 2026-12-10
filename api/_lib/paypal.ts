@@ -178,6 +178,21 @@ export function getPayPalOrder(paypalOrderId: string): Promise<PayPalOrder> {
   return paypalRequest<PayPalOrder>("GET", `/v2/checkout/orders/${encodeURIComponent(paypalOrderId)}`);
 }
 
+/** A capture's details, including PayPal's fee (read-only; used to verify processing fees). */
+export type PayPalCaptureDetails = {
+  id: string;
+  status?: string;
+  seller_receivable_breakdown?: {
+    gross_amount?: PayPalAmount;
+    paypal_fee?: PayPalAmount;
+    net_amount?: PayPalAmount;
+  };
+};
+
+export function getPayPalCapture(captureId: string): Promise<PayPalCaptureDetails> {
+  return paypalRequest<PayPalCaptureDetails>("GET", `/v2/payments/captures/${encodeURIComponent(captureId)}`);
+}
+
 export function capturePayPalOrder(paypalOrderId: string): Promise<PayPalOrder> {
   return paypalRequest<PayPalOrder>(
     "POST",
