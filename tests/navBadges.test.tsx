@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 
 // Admin number badges: which count shows on which part of the sidebar, the
 // total on the phone menu button and app icon, and keeping them fresh.
@@ -70,52 +70,107 @@ describe("badge counts", () => {
 });
 
 describe("Sidebar", () => {
-  function renderSidebar(counts: Partial<typeof EMPTY_NAV_BADGES>, collapsed = false) {
-    render(
+  // The session in this file has no role, so the menu is staff's: no Business,
+  // no Market Intelligence.
+  beforeEach(() => window.localStorage.clear());
+
+  function renderSidebar(counts: Partial<typeof EMPTY_NAV_BADGES>, opts: { collapsed?: boolean; activeKey?: string } = {}) {
+    const onToggleCollapse = vi.fn();
+    const onNavigate = vi.fn();
+    const view = render(
       <Sidebar
-        activeKey="overview"
-        collapsed={collapsed}
+        activeKey={opts.activeKey ?? "overview"}
+        collapsed={opts.collapsed ?? false}
         mobileOpen={false}
         counts={{ ...EMPTY_NAV_BADGES, ...counts }}
-        onNavigate={() => {}}
-        onToggleCollapse={() => {}}
+        onNavigate={onNavigate}
+        onToggleCollapse={onToggleCollapse}
         onCloseMobile={() => {}}
       />,
     );
+    return { ...view, onToggleCollapse, onNavigate };
   }
+  const group = (name: string | RegExp) => screen.getByRole("button", { name, expanded: false });
+  const open = (name: string | RegExp) => act(async () => group(name).click());
 
-  it("shows a number on Buying Leads, Partner Leads, Pickup Requests and Users", () => {
+  it("keeps the menu short: Overview, then six groups, all closed", () => {
+    renderSidebar({});
+    const nav = screen.getByRole("navigation");
+    const groups = within(nav).getAllByRole("button", { expanded: false });
+    expect(groups.map((b) => b.textContent)).toEqual(["Sales", "Stock", "Buying", "Marketing & Events", "Insights", "Settings"]);
+    expect(screen.getByRole("button", { name: "Overview" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Orders" })).toBeNull();
+  });
+
+  it("shows what's waiting on a closed group, and each item's own number once it's open", async () => {
     renderSidebar({ new_leads: 2, new_partner_leads: 1, waiting_pickups: 3, new_users: 4 });
+    expect(group("Buying, Buying Leads: 2 new, Partner Leads: 1 new")).toHaveTextContent("3");
+    expect(group("Sales, Pickup Requests: 3 waiting")).toHaveTextContent("3");
+    expect(group("Settings, Users: 4 new since you last looked")).toHaveTextContent("4");
+    expect(group("Stock")).not.toHaveTextContent(/\d/);
+
+    await open(/^Buying/);
+    await open(/^Sales/);
+    await open(/^Settings/);
     expect(screen.getByRole("button", { name: "Buying Leads, 2 new" })).toHaveTextContent("2");
     expect(screen.getByRole("button", { name: "Partner Leads, 1 new" })).toHaveTextContent("1");
     expect(screen.getByRole("button", { name: "Pickup Requests, 3 waiting" })).toHaveTextContent("3");
     expect(screen.getByRole("button", { name: "Users, 4 new since you last looked" })).toHaveTextContent("4");
+    // An open group doesn't repeat the total.
+    expect(screen.getByRole("button", { name: "Buying", expanded: true })).not.toHaveTextContent(/\d/);
   });
 
-  it("counts partner applications waiting for a decision on Partners, and in the total", () => {
+  it("counts partner applications waiting for a decision on Partners, and in the total", async () => {
     renderSidebar({ new_partner_applications: 2 });
+    await open(/^Buying/);
     expect(screen.getByRole("button", { name: "Partners, 2 applications waiting" })).toHaveTextContent("2");
     expect(navBadgeTotal({ ...EMPTY_NAV_BADGES, new_partner_applications: 2, new_leads: 1 })).toBe(3);
     expect(parseNavBadges({ new_partner_applications: "1" }).new_partner_applications).toBe(1);
     // Marketing has no badge.
+    await open("Marketing & Events");
     expect(screen.getByRole("button", { name: "Marketing" })).toBeInTheDocument();
   });
 
-  it("keeps the existing Orders and Inventory badges", () => {
+  it("keeps the existing Orders and Inventory badges", async () => {
     renderSidebar({ needs_packing: 5, open_photo_requests: 1 });
+    await open(/^Sales/);
+    await open(/^Stock/);
     expect(screen.getByRole("button", { name: "Orders, 5 to pack" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Inventory, 1 photo request waiting" })).toBeInTheDocument();
   });
 
-  it("shows nothing when there's nothing waiting", () => {
+  it("shows nothing when there's nothing waiting", async () => {
     renderSidebar({});
+    await open("Buying");
+    await open("Settings");
     expect(screen.getByRole("button", { name: "Buying Leads" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Users" })).toBeInTheDocument();
   });
 
-  it("still tells you the count when the sidebar is collapsed to icons", () => {
-    renderSidebar({ waiting_pickups: 2 }, true);
-    expect(screen.getByTitle("Pickup Requests: 2 waiting")).toBeInTheDocument();
+  it("opens the group of the page you're on, and remembers what you opened", async () => {
+    const first = renderSidebar({}, { activeKey: "orders" });
+    expect(screen.getByRole("button", { name: "Sales", expanded: true })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Orders" })).toHaveAttribute("aria-current", "page");
+    await open("Insights");
+    await act(async () => screen.getByRole("button", { name: "Market Insights" }).click());
+    expect(first.onNavigate).toHaveBeenCalledWith("/admin_dashboard/market-insights");
+    first.unmount();
+
+    renderSidebar({}, { activeKey: "overview" });
+    expect(screen.getByRole("button", { name: "Insights", expanded: true })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sales", expanded: true })).toBeInTheDocument();
+    // Closing works, and is remembered too.
+    await act(async () => screen.getByRole("button", { name: "Sales", expanded: true }).click());
+    expect(screen.queryByRole("button", { name: "Orders" })).toBeNull();
+    expect(JSON.parse(window.localStorage.getItem("gg-admin-nav-open")!)).toEqual(["insights"]);
+  });
+
+  it("still tells you the count when the sidebar is collapsed to icons, and a group icon opens the menu", async () => {
+    const { onToggleCollapse } = renderSidebar({ waiting_pickups: 2 }, { collapsed: true });
+    expect(screen.getByTitle("Sales: Pickup Requests: 2 waiting")).toBeInTheDocument();
+    await act(async () => screen.getByTitle("Sales: Pickup Requests: 2 waiting").click());
+    expect(onToggleCollapse).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(window.localStorage.getItem("gg-admin-nav-open")!)).toEqual(["selling"]);
   });
 });
 

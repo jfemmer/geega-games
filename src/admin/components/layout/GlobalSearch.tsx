@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Modal } from "../ui/Modal";
 import { Icon, type IconName } from "../ui/Icon";
 import { SearchInput } from "../ui/Field";
-import { NAV_ITEMS } from "./nav";
+import { NAV_GROUPS, NAV_ITEMS } from "./nav";
 import { inventoryRepository, orderRepository, userRepository } from "../../repositories";
 import { ADMIN_BASE } from "../../hooks/useRouter";
 
@@ -37,7 +37,7 @@ export function GlobalSearch({
       (n) => ({
         id: `nav_${n.key}`,
         label: n.label,
-        sub: "Go to section",
+        sub: n.group ? `${NAV_GROUPS.find((g) => g.key === n.group)?.label ?? ""} · Go to section` : "Go to section",
         icon: n.icon,
         path: n.path,
       }),

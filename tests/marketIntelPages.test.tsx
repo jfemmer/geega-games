@@ -244,7 +244,8 @@ describe("owner only", () => {
     expect(onNavigate).toHaveBeenCalledWith("/admin_dashboard/market-intel/portfolio");
     cleanup();
     auth.role = "staff";
-    render(<Sidebar activeKey="overview" collapsed={false} mobileOpen={false} counts={{} as never} onNavigate={() => {}} onToggleCollapse={() => {}} onCloseMobile={() => {}} />);
+    window.localStorage.clear();
+    render(<Sidebar activeKey="market-insights" collapsed={false} mobileOpen={false} counts={{} as never} onNavigate={() => {}} onToggleCollapse={() => {}} onCloseMobile={() => {}} />);
     await screen.findByRole("button", { name: /Market Insights/ });
     expect(screen.queryByRole("button", { name: /Market Intelligence/ })).toBeNull();
   });
