@@ -14,6 +14,10 @@ const MIGRATION = readFileSync(
   new URL("../supabase/migrations/20261210050000_business_management.sql", import.meta.url),
   "utf8",
 );
+const HARDENING = readFileSync(
+  new URL("../supabase/migrations/20261210060000_business_search_path.sql", import.meta.url),
+  "utf8",
+);
 const ROLLBACK = readFileSync(
   new URL("../supabase/rollbacks/20261210050000_business_management.down.sql", import.meta.url),
   "utf8",
@@ -101,6 +105,7 @@ beforeAll(async () => {
   await db.exec(STANDINS);
   await db.exec(MIGRATION);
   await db.exec(MIGRATION); // safe to run twice
+  await db.exec(HARDENING);
 });
 afterAll(() => db?.close());
 
@@ -127,6 +132,15 @@ describe("business migration: setup and access", () => {
   it("keeps allocation targets at 100% and categories well-formed", async () => {
     expect(await errorOf("update public.biz_settings set alloc_revenue_pct = 80")).toMatch(/alloc_sum/);
     expect(await errorOf("insert into public.biz_categories (key, label, bucket) values ('Bad Key', 'x', 'revenue')")).toMatch(/check/);
+  });
+
+  it("pins search_path on every business function", async () => {
+    const unpinned = await all(
+      `select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public' and (p.proname like 'biz\\_%' or p.proname like 'tg\\_biz\\_%')
+          and not exists (select 1 from unnest(coalesce(p.proconfig, '{}')) c where c like 'search_path=%')`,
+    );
+    expect(unpinned).toEqual([]);
   });
 
   it("is unreachable for shoppers and signed-in customers", async () => {
