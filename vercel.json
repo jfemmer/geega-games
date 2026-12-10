@@ -8,7 +8,9 @@
     { "path": "/api/review-requests/process", "schedule": "41 15 * * *" },
     { "path": "/api/price-alerts/process", "schedule": "15 14 * * *" },
     { "path": "/api/market-intel/process", "schedule": "40 15 * * *" },
-    { "path": "/api/market-intel/process", "schedule": "40 21 * * *" }
+    { "path": "/api/market-intel/process", "schedule": "40 21 * * *" },
+    { "path": "/api/business/process", "schedule": "7 11 * * *" },
+    { "path": "/api/business/process", "schedule": "52 4 * * *" }
   ],
   "redirects": [
     { "source": "/((?!api/).*)/", "destination": "/$1", "permanent": true },
