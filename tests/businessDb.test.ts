@@ -3,12 +3,13 @@ import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
 
-// supabase/migrations/20261210050000_business_management.sql in PGlite: nobody
-// but the service role can reach any of it, hourly rates stay with the work
-// they were recorded for, counted time can never overlap, the timer state
-// machine (manual, auto-detected, idle, offline, forgotten, offline-queued)
+// supabase/migrations/20261210050000_business_management.sql and
+// 20261210070000_business_jobs_packing_expenses.sql in PGlite: nobody but the
+// service role can reach any of it, hourly rates (default and per job) stay
+// with the work they were recorded for, counted time can never overlap, the
+// timer state machine (manual, packing, long sessions, offline-queued)
 // behaves, the money totals add up, the financial reset and COGS work, and the
-// rollback undoes it all.
+// rollbacks undo it all.
 
 const MIGRATION = readFileSync(
   new URL("../supabase/migrations/20261210050000_business_management.sql", import.meta.url),
@@ -18,8 +19,16 @@ const HARDENING = readFileSync(
   new URL("../supabase/migrations/20261210060000_business_search_path.sql", import.meta.url),
   "utf8",
 );
+const SIMPLIFY = readFileSync(
+  new URL("../supabase/migrations/20261210070000_business_jobs_packing_expenses.sql", import.meta.url),
+  "utf8",
+);
 const ROLLBACK = readFileSync(
   new URL("../supabase/rollbacks/20261210050000_business_management.down.sql", import.meta.url),
+  "utf8",
+);
+const SIMPLIFY_ROLLBACK = readFileSync(
+  new URL("../supabase/rollbacks/20261210070000_business_jobs_packing_expenses.down.sql", import.meta.url),
   "utf8",
 );
 
@@ -106,6 +115,8 @@ beforeAll(async () => {
   await db.exec(MIGRATION);
   await db.exec(MIGRATION); // safe to run twice
   await db.exec(HARDENING);
+  await db.exec(SIMPLIFY);
+  await db.exec(SIMPLIFY); // safe to run twice
 });
 afterAll(() => db?.close());
 
@@ -118,7 +129,8 @@ describe("business migration: setup and access", () => {
       protected_capital_cents: 200000,
       weekly_household_goal_cents: 25000,
       monthly_household_goal_cents: 108300,
-      inactivity_minutes: 5,
+      inactivity_minutes: 30,
+      auto_track: true,
       alloc_revenue_pct: 70,
       alloc_development_pct: 20,
       alloc_admin_pct: 10,
@@ -184,6 +196,36 @@ describe("hourly rate history", () => {
     await db.exec("update public.biz_settings set hourly_target_cents = 2000");
     await clearTime();
   });
+
+  it("pays each job its own rate, falls back to the default, and re-prices an entry moved to another job", async () => {
+    await db.exec("update public.biz_categories set rate_cents = 1500 where key = 'order_fulfillment'");
+    await db.exec("update public.biz_categories set rate_cents = 3000 where key = 'collection_acquisition'");
+    expect(await errorOf("update public.biz_categories set rate_cents = -1 where key = 'seo'")).toMatch(/check/);
+    const packing = await one(
+      `insert into public.biz_time_entries (user_id, started_at, ended_at, category_key, source)
+       values ($1, $2, $3, 'order_fulfillment', 'manual') returning id, rate_cents`,
+      [OWNER, ago(120), ago(90)],
+    );
+    const pricing = await one(
+      `insert into public.biz_time_entries (user_id, started_at, ended_at, category_key, source)
+       values ($1, $2, $3, 'card_pricing', 'manual') returning id, rate_cents`,
+      [OWNER, ago(80), ago(60)],
+    );
+    expect([packing.rate_cents, pricing.rate_cents]).toEqual([1500, 2000]);
+    // Moved to another job: priced at that job's rate. Other edits keep the rate.
+    expect((await one("update public.biz_time_entries set category_key = 'collection_acquisition' where id = $1 returning rate_cents", [pricing.id])).rate_cents).toBe(3000);
+    expect((await one("update public.biz_time_entries set note = 'x' where id = $1 returning rate_cents", [pricing.id])).rate_cents).toBe(3000);
+    expect((await one("update public.biz_time_entries set category_key = 'seo' where id = $1 returning rate_cents", [pricing.id])).rate_cents).toBe(2000);
+    // Changing a job's rate leaves time already logged alone.
+    await db.exec("update public.biz_categories set rate_cents = 1800 where key = 'order_fulfillment'");
+    expect((await one("select rate_cents from public.biz_time_entries where id = $1", [packing.id])).rate_cents).toBe(1500);
+    // A timer picks up the job's rate too, and the view shows it.
+    const v = await op(OWNER, "start", { categoryKey: "order_fulfillment" });
+    expect(v.entry.rateCents).toBe(1800);
+    await op(OWNER, "stop");
+    await db.exec("update public.biz_categories set rate_cents = null");
+    await clearTime();
+  });
 });
 
 describe("overlap protection", () => {
@@ -243,7 +285,7 @@ describe("overlap protection", () => {
 describe("timer state machine", () => {
   beforeEach(clearTime);
 
-  it("starts, refuses a second start, splits idle time, pauses, resumes, switches and stops", async () => {
+  it("starts, refuses a second start, pauses, resumes, switches and stops — and counts what was started by hand", async () => {
     const t = (m: number) => ago(180 - m); // minutes after a start 3 hours ago
     let v = await op(OWNER, "start", { categoryKey: "card_pricing", at: t(0) });
     expect(v.state).toBe("running");
@@ -254,16 +296,15 @@ describe("timer state machine", () => {
     );
 
     await op(OWNER, "heartbeat", { firstAt: t(2), lastAt: t(3), actions: 7, page: "inventory" });
-    // Quiet from minute 3 to 20 (> 5 minutes): that gap is held for confirmation.
+    // Quiet from minute 3 to 20: a timer started by hand keeps counting (no idle rule).
     await op(OWNER, "heartbeat", { firstAt: t(20), lastAt: t(21), actions: 2, page: "inventory" });
-    // Paused 9 minutes after the last activity: only up to the activity counts.
     v = await op(OWNER, "pause", { at: t(30) });
     expect(v.state).toBe("paused");
     expect(v.pausedContext.category_key).toBe("card_pricing");
 
     v = await op(OWNER, "resume", { at: t(40) });
     expect(v.state).toBe("running");
-    await op(OWNER, "heartbeat", { firstAt: t(44), lastAt: t(48), actions: 3 });
+    expect(v.pausedContext).toBeNull();
     v = await op(OWNER, "switch", { categoryKey: "inventory_processing", at: t(50) });
     expect(v.entry.categoryKey).toBe("inventory_processing");
     v = await op(OWNER, "stop", { at: t(65) });
@@ -273,21 +314,16 @@ describe("timer state machine", () => {
     const shape = rows.map((r) => [
       r.category_key,
       r.status,
-      r.pending_reason,
       Math.round(minutesBetween(t(0), r.started_at)) || 0,
       Math.round(minutesBetween(t(0), r.ended_at)) || 0,
     ]);
     expect(shape).toEqual([
-      ["card_pricing", "confirmed", null, 0, 3],
-      ["card_pricing", "pending", "idle", 3, 20],
-      ["card_pricing", "confirmed", null, 20, 21],
-      ["card_pricing", "pending", "idle", 21, 30],
-      ["card_pricing", "confirmed", null, 40, 50],
-      ["inventory_processing", "confirmed", null, 50, 65],
+      ["card_pricing", "confirmed", 0, 30],
+      ["card_pricing", "confirmed", 40, 50],
+      ["inventory_processing", "confirmed", 50, 65],
     ]);
-    expect(rows[0].evidence).toEqual({ actions: 7, pages: { inventory: 7 } });
-    expect(v.pendingCount).toBe(2);
-    await clearTime();
+    expect(rows[0].evidence).toEqual({ actions: 9, pages: { inventory: 9 } });
+    expect(v.pendingCount).toBe(0);
   });
 
   it("applies a retried action once (offline queue / double tap)", async () => {
@@ -297,10 +333,9 @@ describe("timer state machine", () => {
     expect(b).toEqual(a);
     expect((await entries(OWNER)).length).toBe(1);
     await op(OWNER, "stop");
-    await clearTime();
   });
 
-  it("counts quiet time when the owner says they were still working", async () => {
+  it("still accepts 'keep' from older clients without changing what counts", async () => {
     await op(OWNER, "start", { categoryKey: "card_pricing", at: ago(30) });
     await op(OWNER, "keep", { at: ago(1) });
     await op(OWNER, "stop");
@@ -308,67 +343,143 @@ describe("timer state machine", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].status).toBe("confirmed");
     expect(minutesBetween(rows[0].started_at, rows[0].ended_at)).toBeGreaterThan(29);
-    await clearTime();
   });
 
-  it("holds offline time past the limit for confirmation", async () => {
+  it("holds time past the long-session limit for review, whatever the job", async () => {
     await op(OWNER, "start", { categoryKey: "business_travel", at: ago(8 * 60) });
     await op(OWNER, "stop");
-    const rows = await entries(OWNER);
+    let rows = await entries(OWNER);
     expect(rows.map((r) => [r.status, r.pending_reason, Math.round(minutesBetween(r.started_at, r.ended_at) / 60)])).toEqual([
       ["confirmed", null, 6],
       ["pending", "long_session", 2],
     ]);
     await clearTime();
-  });
-
-  it("closes a forgotten dashboard timer at its last activity", async () => {
+    // A forgotten timer is stopped at the limit on the next look (no stop needed).
     await op(OWNER, "start", { categoryKey: "card_pricing", at: ago(14 * 60) });
-    // Last seen working 30 minutes in, then the laptop was closed.
-    await db.query("update public.biz_timer_state set last_activity_at = $2 where user_id = $1", [OWNER, ago(14 * 60 - 30)]);
     const v = await op(OWNER, "state");
     expect(v.state).toBe("idle");
-    expect(v.notice).toBe("stale_timer");
-    const rows = await entries(OWNER);
-    expect(rows[0]).toMatchObject({ status: "confirmed" });
-    expect(Math.round(minutesBetween(rows[0].started_at, rows[0].ended_at))).toBe(30);
-    expect(rows[1]).toMatchObject({ status: "pending", pending_reason: "stale_timer" });
-    expect(Math.round(minutesBetween(rows[1].started_at, rows[1].ended_at) / 60)).toBe(6);
-    await clearTime();
+    expect(v.notice).toBe("long_session");
+    rows = await entries(OWNER);
+    expect(rows.map((r) => [r.status, r.pending_reason, Math.round(minutesBetween(r.started_at, r.ended_at) / 60)])).toEqual([
+      ["confirmed", null, 6],
+      ["pending", "long_session", 6],
+    ]);
   });
 
-  it("tracks dashboard work automatically, follows category changes and stops when idle", async () => {
-    let v = await op(OWNER, "heartbeat", { firstAt: ago(3), lastAt: ago(2), actions: 4, page: "scanning", categoryKey: "card_scanning" });
-    expect(v.state).toBe("running");
-    expect(v.entry).toMatchObject({ source: "auto", categoryKey: "card_scanning" });
-    v = await op(OWNER, "heartbeat", { firstAt: ago(1), lastAt: ago(0.5), actions: 2, page: "orders", categoryKey: "order_fulfillment" });
-    expect(v.entry.categoryKey).toBe("order_fulfillment");
+  it("ends an old page-tracked entry at its last activity when the change is applied", async () => {
+    await db.query(
+      `insert into public.biz_time_entries (user_id, started_at, category_key, source, evidence) values ($1, $2, 'business_management', 'auto', '{"actions": 3}')`,
+      [OWNER, ago(40)],
+    );
+    await db.query(
+      `insert into public.biz_timer_state (user_id, state, entry_id, last_activity_at)
+       select $1, 'running', id, $2 from public.biz_time_entries where user_id = $1`,
+      [OWNER, ago(39)],
+    );
+    await db.exec(SIMPLIFY);
     const rows = await entries(OWNER);
-    expect(rows.map((r) => [r.category_key, r.source, r.ended_at === null])).toEqual([
-      ["card_scanning", "auto", false],
-      ["order_fulfillment", "auto", true],
-    ]);
-    // A hand-started timer takes over from auto tracking.
-    v = await op(OWNER, "start", { categoryKey: "card_pricing" });
-    expect(v.entry.source).toBe("timer");
+    expect(rows.map((r) => [r.status, r.source, Math.round(minutesBetween(r.started_at, r.ended_at))])).toEqual([["confirmed", "auto", 1]]);
+    expect((await op(OWNER, "state")).state).toBe("idle");
+    // A packing session running when it's applied again is left alone.
+    await op(OWNER, "pack_start", { orderId: "aaaaaaaa-0000-4000-8000-000000000001", at: ago(5) });
+    await db.exec(SIMPLIFY);
+    expect((await op(OWNER, "state")).state).toBe("running");
+  });
+
+  it("never starts or switches anything from page activity", async () => {
+    // Older clients still send a category with heartbeats: ignored.
+    let v = await op(OWNER, "heartbeat", { firstAt: ago(3), lastAt: ago(2), actions: 4, page: "scanning", categoryKey: "card_scanning" });
+    expect(v.state).toBe("idle");
+    expect(await entries(OWNER)).toHaveLength(0);
+    await op(OWNER, "start", { categoryKey: "card_pricing", at: ago(10) });
+    v = await op(OWNER, "heartbeat", { firstAt: ago(1), lastAt: ago(0.5), actions: 2, page: "orders", categoryKey: "order_fulfillment" });
+    expect(v.entry).toMatchObject({ categoryKey: "card_pricing", source: "timer" });
+    await op(OWNER, "stop");
+    expect((await entries(OWNER)).map((r) => r.category_key)).toEqual(["card_pricing"]);
+  });
+
+  const ORDER_A = "aaaaaaaa-0000-4000-8000-000000000001";
+  const ORDER_B = "bbbbbbbb-0000-4000-8000-000000000002";
+
+  it("tracks packing from Start packing until the last order of the session is done", async () => {
+    let v = await op(OWNER, "pack_start", { orderId: ORDER_A, at: ago(20) });
+    expect(v.state).toBe("running");
+    expect(v.entry).toMatchObject({ source: "auto", categoryKey: "order_fulfillment", note: "Packing #AAAAAAAA", packingOrders: 1 });
+    // A second order joins the same session.
+    v = await op(OWNER, "pack_start", { orderId: ORDER_B, at: ago(15) });
+    expect(v.entry).toMatchObject({ note: "Packing #AAAAAAAA, #BBBBBBBB", packingOrders: 2 });
+    // Starting an order again doesn't add it twice.
+    v = await op(OWNER, "pack_start", { orderId: ORDER_B, at: ago(14) });
+    expect(v.entry.packingOrders).toBe(2);
+    await op(OWNER, "heartbeat", { firstAt: ago(6), lastAt: ago(5), actions: 3, page: "orders" });
+    v = await op(OWNER, "pack_done", { orderId: ORDER_A });
+    expect(v.state).toBe("running");
+    expect(v.entry.packingOrders).toBe(1);
+    // Done with an order that isn't part of the session: nothing happens.
+    v = await op(OWNER, "pack_done", { orderId: "cccccccc-0000-4000-8000-000000000003" });
+    expect(v.state).toBe("running");
+    v = await op(OWNER, "pack_done", { orderId: ORDER_B });
+    expect(v.state).toBe("idle");
+    expect(v.notice).toBeNull();
+    const rows = await entries(OWNER);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ category_key: "order_fulfillment", source: "auto", status: "confirmed" });
+    expect(Math.round(minutesBetween(rows[0].started_at, rows[0].ended_at))).toBe(20);
+  });
+
+  it("stops a quiet packing timer at the last activity on Orders", async () => {
+    await op(OWNER, "pack_start", { orderId: ORDER_A, at: ago(60) });
+    await op(OWNER, "heartbeat", { firstAt: ago(50), lastAt: ago(45), actions: 6, page: "orders" });
+    // Activity elsewhere in the dashboard doesn't keep packing going.
+    await op(OWNER, "heartbeat", { firstAt: ago(10), lastAt: ago(9), actions: 6, page: "inventory" });
+    const v = await op(OWNER, "state");
+    expect(v.state).toBe("idle");
+    expect(v.notice).toBe("packing_idle");
+    const rows = await entries(OWNER);
+    expect(rows.map((r) => [r.status, Math.round(minutesBetween(r.started_at, r.ended_at))])).toEqual([["confirmed", 15]]);
+    // Nothing is held for review: it simply stopped.
+    expect(v.pendingCount).toBe(0);
+    // Finishing that order afterwards changes nothing.
+    expect((await op(OWNER, "pack_done", { orderId: ORDER_A })).state).toBe("idle");
+  });
+
+  it("leaves a timer started by hand alone, and brings a paused one back after packing", async () => {
+    await op(OWNER, "start", { categoryKey: "card_pricing", at: ago(30) });
+    let v = await op(OWNER, "pack_start", { orderId: ORDER_A });
+    expect(v.entry).toMatchObject({ categoryKey: "card_pricing", source: "timer" });
     await op(OWNER, "stop");
     await clearTime();
+
+    await op(OWNER, "start", { categoryKey: "whatnot_streaming", at: ago(30) });
+    await op(OWNER, "pause", { at: ago(20) });
+    v = await op(OWNER, "pack_start", { orderId: ORDER_A, at: ago(10) });
+    expect(v.state).toBe("running");
+    expect(v.entry.source).toBe("auto");
+    v = await op(OWNER, "pack_done", { orderId: ORDER_A });
+    expect(v.state).toBe("paused");
+    expect(v.pausedContext.category_key).toBe("whatnot_streaming");
+    v = await op(OWNER, "resume");
+    expect(v.entry.categoryKey).toBe("whatnot_streaming");
+    await op(OWNER, "stop");
   });
 
-  it("ends an idle auto stretch at its last activity and offers the gap when work resumes", async () => {
-    await op(OWNER, "heartbeat", { firstAt: ago(30), lastAt: ago(20), actions: 5, categoryKey: "card_scanning" });
-    let v = await op(OWNER, "state");
-    expect(v.state).toBe("idle");
-    v = await op(OWNER, "heartbeat", { firstAt: ago(1), lastAt: ago(0.5), actions: 1, categoryKey: "card_scanning" });
-    expect(v.state).toBe("running");
-    const rows = await entries(OWNER);
-    expect(rows.map((r) => [r.status, r.pending_reason, r.source])).toEqual([
-      ["confirmed", null, "auto"],
-      ["pending", "idle", "auto"],
-      ["confirmed", null, "auto"],
+  it("lets a hand-started timer take over from packing, and does nothing when packing tracking is off", async () => {
+    await op(OWNER, "pack_start", { orderId: ORDER_A, at: ago(10) });
+    let v = await op(OWNER, "start", { categoryKey: "card_pricing" });
+    expect(v.entry.source).toBe("timer");
+    expect((await op(OWNER, "pack_done", { orderId: ORDER_A })).state).toBe("running");
+    await op(OWNER, "stop");
+    expect((await entries(OWNER)).map((r) => [r.category_key, r.source])).toEqual([
+      ["order_fulfillment", "auto"],
+      ["card_pricing", "timer"],
     ]);
-    expect(Math.round(minutesBetween(rows[0].started_at, rows[0].ended_at))).toBe(10);
     await clearTime();
+
+    await db.exec("update public.biz_settings set auto_track = false");
+    v = await op(OWNER, "pack_start", { orderId: ORDER_A });
+    expect(v.state).toBe("idle");
+    expect(await entries(OWNER)).toHaveLength(0);
+    await db.exec("update public.biz_settings set auto_track = true");
   });
 
   it("never starts an offline-queued action inside time already logged", async () => {
@@ -379,19 +490,19 @@ describe("timer state machine", () => {
     const v = await op(OWNER, "start", { categoryKey: "card_pricing", at: ago(45) });
     expect(Math.round(minutesBetween(v.entry.startedAt, ago(20)))).toBe(0);
     await op(OWNER, "stop");
-    await clearTime();
   });
 
-  it("refuses unknown categories, actions and stale actions", async () => {
+  it("refuses unknown categories, actions, stale actions and packing without an order", async () => {
     expect(await errorOf(`select public.biz_timer_op('${OWNER}', 'start', '{"categoryKey":"nope"}')`)).toMatch(/category/);
     expect(await errorOf(`select public.biz_timer_op('${OWNER}', 'explode', '{}')`)).toMatch(/Unknown timer action/);
+    expect(await errorOf(`select public.biz_timer_op('${OWNER}', 'pack_start', '{}')`)).toMatch(/order is required/);
+    expect(await errorOf(`select public.biz_timer_op('${OWNER}', 'pack_start', '{"orderId":"not-a-uuid"}')`)).toMatch(/uuid/);
     expect(
       await errorOf(`select public.biz_timer_op($1, 'start', $2::jsonb)`, [
         OWNER,
         JSON.stringify({ categoryKey: "card_pricing", at: ago(8 * 24 * 60) }),
       ]),
     ).toMatch(/7 days/);
-    await clearTime();
   });
 });
 
@@ -572,6 +683,16 @@ describe("money totals", () => {
     ).toMatch(/future/);
   });
 
+  it("gives gas its own expense category", async () => {
+    expect(
+      await errorOf("insert into public.biz_transactions (occurred_on, kind, amount_cents, expense_category) values ('2026-06-01', 'expense', 4012, 'fuel')"),
+    ).toBeNull();
+    expect(
+      await errorOf("insert into public.biz_transactions (occurred_on, kind, amount_cents, expense_category) values ('2026-06-01', 'expense', 100, 'snacks')"),
+    ).toMatch(/expense_category_check/);
+    await db.exec("delete from public.biz_transactions where expense_category = 'fuel'");
+  });
+
   it("keeps transactions consistent and imports duplicate-proof", async () => {
     expect(
       await errorOf("insert into public.biz_transactions (occurred_on, kind, amount_cents) values ('2026-06-01', 'owner_draw', 100)"),
@@ -609,6 +730,21 @@ describe("money totals", () => {
 });
 
 describe("rollback", () => {
+  it("undoes the packing / per-job-rate change and puts the previous behavior back", async () => {
+    await db.exec("insert into public.biz_transactions (occurred_on, kind, amount_cents, expense_category) values ('2026-06-01', 'expense', 4012, 'fuel')");
+    await db.exec(SIMPLIFY_ROLLBACK);
+    await db.exec(MIGRATION);
+    await db.exec(HARDENING);
+    expect((await one("select count(*)::int n from information_schema.columns where table_name = 'biz_categories' and column_name = 'rate_cents'")).n).toBe(0);
+    expect((await one("select count(*)::int n from pg_proc where proname = 'biz_job_rate'")).n).toBe(0);
+    expect((await one("select expense_category from public.biz_transactions where amount_cents = 4012")).expense_category).toBe("travel");
+    // The old heartbeat auto-tracking is back.
+    await clearTime();
+    const v = await op(OWNER, "heartbeat", { firstAt: ago(3), lastAt: ago(2), actions: 4, page: "scanning", categoryKey: "card_scanning" });
+    expect(v.entry).toMatchObject({ source: "auto", categoryKey: "card_scanning" });
+    await clearTime();
+  });
+
   it("removes everything it added and nothing else", async () => {
     await db.exec(ROLLBACK);
     expect(
@@ -616,8 +752,10 @@ describe("rollback", () => {
     ).toBe(0);
     expect((await one("select count(*)::int n from pg_proc where proname like 'biz\\_%'")).n).toBe(0);
     expect((await one("select count(*)::int n from public.orders")).n).toBeGreaterThan(0);
-    // And it can be applied again afterwards.
+    // And both can be applied again afterwards.
     await db.exec(MIGRATION);
+    await db.exec(SIMPLIFY);
     expect((await one("select count(*)::int n from public.biz_categories")).n).toBe(27);
+    expect((await one("select label from public.biz_categories where key = 'order_fulfillment'")).label).toBe("Packing and shipping orders");
   });
 });

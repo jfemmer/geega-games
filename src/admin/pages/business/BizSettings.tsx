@@ -49,11 +49,13 @@ export function BizSettings({ onGo }: { onGo: (key: string) => void }) {
       </SectionCard>
     );
   }
+  // Until the financial reset is done it's the first thing to do; after that it moves to the bottom.
   return (
     <div className="gg-biz-stack">
-      <ResetCard data={data} setData={setData} onGo={onGo} />
+      {!data.reset && <ResetCard data={data} setData={setData} onGo={onGo} />}
+      <JobsCard data={data} setData={setData} />
       <SettingsForm key={data.updatedAt ?? "x"} data={data} setData={setData} />
-      <CategoriesCard data={data} setData={setData} />
+      {data.reset && <ResetCard data={data} setData={setData} onGo={onGo} />}
     </div>
   );
 }
@@ -108,7 +110,7 @@ function SettingsForm({ data, setData }: { data: SettingsData; setData: (d: Sett
     <SectionCard title="Targets and rules" action={<Button variant="primary" size="sm" loading={busy} disabled={allocSum !== 100} onClick={() => void save()}>Save</Button>}>
       <h3 className="gg-biz-subhead">Pay</h3>
       <div className="gg-form-grid">
-        {centsField("hourlyTargetCents", "Target hourly pay", "A goal and performance measure — changing it never rewrites past weeks.")}
+        {centsField("hourlyTargetCents", "Default hourly rate", "For any job without its own rate (see Jobs and hourly rates). Changing it never rewrites past weeks.")}
         <div className="gg-field">
           <label className="gg-field__label" htmlFor="biz-set-payday">Payday</label>
           <select id="biz-set-payday" className="gg-input" value={s.paydayWeekday} onChange={(e) => set("paydayWeekday", Number(e.target.value))}>
@@ -133,44 +135,20 @@ function SettingsForm({ data, setData }: { data: SettingsData; setData: (d: Sett
       </div>
 
       <h3 className="gg-biz-subhead">Time tracking</h3>
+      <label className="gg-check-inline">
+        <input type="checkbox" checked={s.autoTrack} onChange={(e) => set("autoTrack", e.target.checked)} /> Start a timer by itself when I start packing an order
+      </label>
       <div className="gg-form-grid">
-        {intField("inactivityMinutes", "Idle limit", { min: 1, max: 60, suffix: "min", hint: "No dashboard activity this long: time stops counting until you confirm it." })}
-        {intField("maxOfflineHours", "Longest offline session", { min: 1, max: 16, suffix: "h", hint: "Offline timers longer than this hold the extra for confirmation." })}
-        <label className="gg-check-inline">
-          <input type="checkbox" checked={s.autoTrack} onChange={(e) => set("autoTrack", e.target.checked)} /> Track dashboard work automatically
-        </label>
+        {intField("inactivityMinutes", "Stop the packing timer after", { min: 1, max: 60, suffix: "min", hint: "No activity on Orders this long: it stops, counting up to your last activity. Marking the order ready to ship stops it too." })}
+        {intField("maxOfflineHours", "Longest timer session", { min: 1, max: 16, suffix: "h", hint: "A timer left running longer stops there; the rest waits for your review under Time." })}
       </div>
+      <h3 className="gg-biz-subhead">Where your time should go</h3>
       <div className="gg-form-grid">
         {intField("allocRevenuePct", "Revenue generation target", { min: 0, max: 100, suffix: "%" })}
         {intField("allocDevelopmentPct", "Business development target", { min: 0, max: 100, suffix: "%" })}
         {intField("allocAdminPct", "Administration target", { min: 0, max: 100, suffix: "%" })}
       </div>
       {allocSum !== 100 && <p className="gg-field__error">Allocation targets add up to {allocSum}% — they need to total 100%.</p>}
-      {Object.keys(s.pageCategories).length > 0 && (
-        <>
-          <p className="gg-field__label">Remembered page categories</p>
-          <ul className="gg-biz-list">
-            {Object.entries(s.pageCategories).map(([page, cat]) => (
-              <li key={page}>
-                <span>
-                  {page} → {data.categories.find((c) => c.key === cat)?.label ?? cat}
-                </span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    const next = { ...s.pageCategories };
-                    delete next[page];
-                    set("pageCategories", next);
-                  }}
-                >
-                  Remove
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
 
       <h3 className="gg-biz-subhead">Purchasing and fees</h3>
       <div className="gg-form-grid">
@@ -182,7 +160,7 @@ function SettingsForm({ data, setData }: { data: SettingsData; setData: (d: Sett
 
       {data.rates.length > 1 && (
         <>
-          <p className="gg-field__label">Hourly target history</p>
+          <p className="gg-field__label">Default rate history</p>
           <ul className="gg-biz-list">
             {data.rates.map((r) => (
               <li key={r.effective_from}>
@@ -197,17 +175,20 @@ function SettingsForm({ data, setData }: { data: SettingsData; setData: (d: Sett
   );
 }
 
-/* ------------------------------ categories ------------------------------ */
+/* ------------------------------ jobs and hourly rates ------------------------------ */
 
-function CategoriesCard({ data, setData }: { data: SettingsData; setData: (d: SettingsData) => void }) {
+function JobsCard({ data, setData }: { data: SettingsData; setData: (d: SettingsData) => void }) {
   const toast = useToast();
   const [editing, setEditing] = useState<Partial<BizCategory> | null>(null);
   const [busy, setBusy] = useState(false);
+  const defaultRate = data.settings.hourlyTargetCents;
   const groups: Record<Bucket, BizCategory[]> = { revenue: [], development: [], admin: [] };
   for (const c of data.categories) groups[c.bucket].push(c);
   return (
-    <SectionCard title="Work categories" action={<Button size="sm" icon="plus" onClick={() => setEditing({ bucket: "revenue", tracking: "offline", active: true, label: "" })}>Add</Button>}>
-      <p className="gg-muted">"Dashboard" categories stop counting after the idle limit; "offline" ones (sorting, driving, streaming, coding elsewhere) don't, but long sessions are held for confirmation.</p>
+    <SectionCard title="Jobs and hourly rates" action={<Button size="sm" icon="plus" onClick={() => setEditing({ bucket: "revenue", active: true, label: "", rateCents: null })}>Add job</Button>}>
+      <p className="gg-muted">
+        Each job can pay its own hourly rate; the rest use your default rate ({money(defaultRate)}/h). A new rate applies to time logged from now on — time already logged keeps the rate it was earned at.
+      </p>
       <div className="gg-biz-three">
         {(Object.keys(groups) as Bucket[]).map((b) => (
           <div key={b}>
@@ -216,9 +197,12 @@ function CategoriesCard({ data, setData }: { data: SettingsData; setData: (d: Se
               {groups[b].map((c) => (
                 <li key={c.key} className={c.active ? "" : "gg-biz-inactive"}>
                   <span>
-                    {c.label} <Muted>{c.tracking}</Muted>
+                    {c.label}{" "}
+                    {c.rateCents != null ? <strong className="gg-biz-rate">{money(c.rateCents)}/h</strong> : <Muted>default</Muted>}
                   </span>
-                  <Button size="sm" variant="ghost" onClick={() => setEditing(c)}>Edit</Button>
+                  <Button size="sm" variant="ghost" onClick={() => setEditing(c)} aria-label={`Edit ${c.label}`}>
+                    Edit
+                  </Button>
                 </li>
               ))}
             </ul>
@@ -228,7 +212,7 @@ function CategoriesCard({ data, setData }: { data: SettingsData; setData: (d: Se
       <Modal
         open={editing != null}
         onClose={() => setEditing(null)}
-        title={editing?.key ? "Edit category" : "Add category"}
+        title={editing?.key ? `Edit ${editing.label ?? "job"}` : "Add a job"}
         size="sm"
         footer={
           <>
@@ -241,7 +225,7 @@ function CategoriesCard({ data, setData }: { data: SettingsData; setData: (d: Se
                 if (!editing) return;
                 setBusy(true);
                 try {
-                  setData(await bizAction<SettingsData>("category.save", { key: editing.key, label: editing.label, bucket: editing.bucket, tracking: editing.tracking, active: editing.active }));
+                  setData(await bizAction<SettingsData>("category.save", { key: editing.key, label: editing.label, bucket: editing.bucket, active: editing.active, rateCents: editing.rateCents ?? null }));
                   toast.success("Saved.");
                   setEditing(null);
                 } catch (err) {
@@ -260,19 +244,20 @@ function CategoriesCard({ data, setData }: { data: SettingsData; setData: (d: Se
           <div className="gg-biz-form">
             <label className="gg-field__label" htmlFor="biz-cat-label">Name</label>
             <input id="biz-cat-label" className="gg-input" value={editing.label ?? ""} maxLength={60} onChange={(e) => setEditing({ ...editing, label: e.target.value })} />
+            <MoneyField
+              label="Hourly rate"
+              cents={editing.rateCents ?? null}
+              onChange={(v) => setEditing((cur) => (cur ? { ...cur, rateCents: v } : cur))}
+              hint={`Leave empty to use your default rate (${money(defaultRate)}/h).`}
+            />
             <label className="gg-field__label" htmlFor="biz-cat-bucket">Group</label>
             <select id="biz-cat-bucket" className="gg-input" value={editing.bucket} onChange={(e) => setEditing({ ...editing, bucket: e.target.value as Bucket })}>
               {(Object.keys(BUCKET_LABELS) as Bucket[]).map((b) => (
                 <option key={b} value={b}>{BUCKET_LABELS[b]}</option>
               ))}
             </select>
-            <label className="gg-field__label" htmlFor="biz-cat-track">Tracking</label>
-            <select id="biz-cat-track" className="gg-input" value={editing.tracking} onChange={(e) => setEditing({ ...editing, tracking: e.target.value as BizCategory["tracking"] })}>
-              <option value="dashboard">Dashboard work (idle limit applies)</option>
-              <option value="offline">Away from the dashboard</option>
-            </select>
             <label className="gg-check-inline">
-              <input type="checkbox" checked={editing.active !== false} onChange={(e) => setEditing({ ...editing, active: e.target.checked })} /> Active
+              <input type="checkbox" checked={editing.active !== false} onChange={(e) => setEditing({ ...editing, active: e.target.checked })} /> Show it in the timer
             </label>
           </div>
         )}

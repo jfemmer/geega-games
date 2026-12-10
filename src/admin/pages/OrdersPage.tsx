@@ -12,6 +12,7 @@ import { TableSkeleton, ErrorState, EmptyState } from "../components/ui/States";
 import { Modal } from "../components/ui/Modal";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { ShipModal } from "./ShipModal";
+import { bizTimer } from "../services/bizTimer";
 import { LabelPrintView, type LabelPrintJob } from "../components/orders/LabelPrintView";
 import { OrderCardImage } from "../components/cards/OrderCardImage";
 import { CardPrintingBadges } from "../components/cards/CardPrintingBadges";
@@ -385,6 +386,7 @@ export function OrdersPage({
             currentAdmin.name,
           );
           toast.success(`${cancelTarget.orderNumber} cancelled.`);
+          void bizTimer.refresh(); // cancelling may end the owner's packing timer
           const id = cancelTarget.id;
           setCancelTarget(null);
           refreshDetail(id);
@@ -476,6 +478,9 @@ function OrderDetail({
     try {
       await orderRepository.setStatus(order.id, status, currentAdmin.name);
       toast.success(label);
+      // Starting or finishing packing starts or stops the owner's packing timer
+      // (server side); show it in the top bar now rather than at the next poll.
+      void bizTimer.refresh();
       onChanged();
     } finally {
       setBusy(false);

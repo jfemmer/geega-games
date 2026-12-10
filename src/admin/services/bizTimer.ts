@@ -1,6 +1,6 @@
 import { adminFetch } from "../repositories/apiClient";
 import { BIZ_ENDPOINT, bizUrl } from "../pages/business/bizApi";
-import { detectWork, type BizCategory, type TimerAction, type TimerView } from "../utils/business";
+import { detectWork, jobRateCents, type BizCategory, type TimerAction, type TimerView } from "../utils/business";
 
 // The owner's work timer, shared by the TopBar widget and the Business pages.
 //
@@ -12,18 +12,23 @@ import { detectWork, type BizCategory, type TimerAction, type TimerView } from "
 // when the connection is back; the server applies each id once, so a retry
 // can never double-count.
 //
-// Activity detection: meaningful interaction with the admin dashboard
-// (taps, clicks, typing, scrolling — never mouse movement, never what's
-// typed) while the page is visible is counted and sent as a heartbeat about
-// once a minute. The server uses it to track dashboard work automatically
-// (when that's on) and to stop counting after the idle limit. An open tab on
-// its own counts for nothing.
+// Activity: while a timer is running, meaningful interaction with the admin
+// dashboard (taps, clicks, typing, scrolling — never mouse movement, never
+// what's typed) on a visible page is counted and sent as a heartbeat about
+// once a minute, with the page it happened on. It's kept as evidence on the
+// time entry, and activity on Orders keeps the automatic packing timer going.
+// Nothing is sent while no timer runs, and activity never starts or switches
+// a timer: the only automatic timer is the packing one, started on the server
+// when the owner starts packing an order.
 
 export interface TimerSettings {
+  /** The packing timer stops after this many quiet minutes on Orders. */
   inactivityMinutes: number;
+  /** Start a timer automatically when packing an order. */
   autoTrack: boolean;
   pageCategories: Record<string, string>;
   hourlyTargetCents: number;
+  maxOfflineHours: number;
 }
 
 export interface Lookups {
@@ -54,7 +59,6 @@ const QUEUE_KEY = "gg-biz-timer:v1:queue";
 const POLL_MS = 30_000;
 const TICK_MS = 5_000;
 const HEARTBEAT_MS = 60_000;
-const DWELL_MS = 45_000;
 const LOOKUPS_TTL_MS = 5 * 60_000;
 
 function read<T>(key: string, fallback: T): T {
@@ -112,8 +116,6 @@ class BizTimerStore {
   private prevActivityAt: number | null = null;
   private lastSent = 0;
   private sending = false;
-  private reported: { key: string; categoryKey: string; collectionId: string | null } | null = null;
-  private candidate: { key: string; since: number } | null = null;
   private lookups: { at: number; data: Lookups } | null = null;
 
   subscribe = (fn: () => void) => {
@@ -207,7 +209,7 @@ class BizTimerStore {
     this.path = path;
   }
 
-  /** What the current page counts as (for display and auto tracking). */
+  /** What the current page usually is, to suggest a job when starting a timer. */
   detect() {
     return detectWork(this.path, this.snap.settings?.pageCategories ?? {});
   }
@@ -227,6 +229,7 @@ class BizTimerStore {
           autoTrack: res.settings.autoTrack,
           pageCategories: res.settings.pageCategories ?? {},
           hourlyTargetCents: res.settings.hourlyTargetCents,
+          maxOfflineHours: res.settings.maxOfflineHours,
         },
       });
       this.applyView(res.timer, sentAt);
@@ -302,7 +305,8 @@ class BizTimerStore {
     const v = this.snap.view;
     if (!v) return;
     const at = String(args.at);
-    const rate = this.snap.settings?.hourlyTargetCents ?? 0;
+    const defaultRate = this.snap.settings?.hourlyTargetCents ?? 0;
+    const rateFor = (categoryKey: string) => jobRateCents(this.lookups?.data.categories, categoryKey, defaultRate);
     let next: TimerView = v;
     if (op === "start" || op === "switch") {
       next = {
@@ -316,13 +320,13 @@ class BizTimerStore {
           projectId: (args.projectId as string) ?? null,
           note: (args.note as string) ?? null,
           source: "timer",
-          rateCents: rate,
+          rateCents: rateFor(String(args.categoryKey)),
         },
         pausedContext: null,
         lastActivityAt: at,
       };
     } else if (op === "retag" && v.entry) {
-      next = { ...v, entry: { ...v.entry, categoryKey: String(args.categoryKey), collectionId: (args.collectionId as string) ?? null, projectId: (args.projectId as string) ?? null, note: (args.note as string) ?? null, source: "timer" } };
+      next = { ...v, entry: { ...v.entry, categoryKey: String(args.categoryKey), collectionId: (args.collectionId as string) ?? null, projectId: (args.projectId as string) ?? null, note: (args.note as string) ?? null, source: "timer", rateCents: rateFor(String(args.categoryKey)) } };
     } else if (op === "pause" && v.entry) {
       next = {
         ...v,
@@ -336,7 +340,7 @@ class BizTimerStore {
       next = {
         ...v,
         state: "running",
-        entry: { id: "local", startedAt: at, categoryKey: c.category_key, collectionId: c.collection_id, projectId: c.project_id, note: c.note, source: "timer", rateCents: rate },
+        entry: { id: "local", startedAt: at, categoryKey: c.category_key, collectionId: c.collection_id, projectId: c.project_id, note: c.note, source: "timer", rateCents: rateFor(c.category_key) },
         pausedContext: null,
         lastActivityAt: at,
       };
@@ -354,14 +358,15 @@ class BizTimerStore {
   private async tick() {
     if (!this.snap.enabled || this.sending || this.actions === 0 || this.firstAt == null || this.lastAt == null) return;
     if (this.queue.length > 0) return void this.flush();
+    // Nothing is reported while no timer runs; activity from then is dropped.
+    if (this.snap.view?.state !== "running") {
+      this.actions = 0;
+      this.prevActivityAt = this.lastAt;
+      this.firstAt = null;
+      return;
+    }
     const now = Date.now();
     const detected = this.detect();
-    const key = `${detected.categoryKey}|${detected.collectionId ?? ""}`;
-    if (!this.candidate || this.candidate.key !== key) this.candidate = { key, since: now };
-    const autoRunning = this.snap.view?.state === "running" && this.snap.view.entry?.source === "auto";
-    if (!autoRunning || !this.reported || now - this.candidate.since >= DWELL_MS) {
-      this.reported = { key, categoryKey: detected.categoryKey, collectionId: detected.collectionId };
-    }
 
     const resumedAfterQuiet = this.prevActivityAt == null || this.firstAt - this.prevActivityAt >= HEARTBEAT_MS;
     const due = now - this.lastSent >= HEARTBEAT_MS || (resumedAfterQuiet && now - this.firstAt >= 2000);
@@ -375,9 +380,6 @@ class BizTimerStore {
         lastAt: this.serverIso(batch.lastAt),
         actions: batch.actions,
         page: detected.page,
-        ...(this.snap.settings?.autoTrack !== false && this.reported
-          ? { categoryKey: this.reported.categoryKey, collectionId: this.reported.collectionId }
-          : {}),
       });
       this.lastSent = Date.now();
       // Only what was sent is cleared; activity that arrived meanwhile stays for the next beat.

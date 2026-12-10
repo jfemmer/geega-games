@@ -174,12 +174,13 @@ export async function settleTimers(db: Db): Promise<Omit<StepResult, "automation
   const notices: { userId: string; notice: string }[] = [];
   for (const r of running) {
     const v = await rpc<{ state: string; notice: string | null }>(db, "biz_timer_op", { p_user: r.user_id, p_op: "state", p_args: {} });
-    if (v.state === "idle" && v.notice) notices.push({ userId: r.user_id, notice: v.notice });
+    // A stopped packing timer can leave a paused one underneath, so "not running" rather than "idle".
+    if (v.state !== "running" && v.notice) notices.push({ userId: r.user_id, notice: v.notice });
   }
   return {
     status: "ok",
     records: notices.length,
-    message: notices.length ? `${notices.length} forgotten timer${notices.length === 1 ? "" : "s"} closed; the extra time waits for confirmation.` : "No forgotten timers.",
+    message: notices.length ? `${notices.length} timer${notices.length === 1 ? "" : "s"} stopped (quiet packing or past the longest session).` : "No forgotten timers.",
     notices,
   };
 }

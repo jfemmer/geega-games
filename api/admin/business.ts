@@ -7,6 +7,7 @@ import { HttpError, methodNotAllowed, readJsonBody, sendJson } from "../_lib/htt
 import {
   DbError,
   bizDb,
+  expensesView,
   loadSettings,
   lookups,
   moneyView,
@@ -41,7 +42,7 @@ import {
 // /api/admin/business — the admin Business pages and the timer. OWNER ONLY
 // (app role "admin"): other staff get 403, like Market Intelligence.
 //
-//   GET  ?view=timer | lookups | overview | payday | money | projects | settings
+//   GET  ?view=timer | lookups | overview | payday | expenses | money | projects | settings
 //        ?view=time&start=<iso>&end=<iso>
 //   POST { action, ... }   (see ACTIONS below)
 //
@@ -53,7 +54,7 @@ import {
 
 export const config = { maxDuration: 60 };
 
-const VIEWS = ["timer", "lookups", "overview", "time", "payday", "money", "projects", "settings"] as const;
+const VIEWS = ["timer", "lookups", "overview", "time", "payday", "expenses", "money", "projects", "settings"] as const;
 type View = (typeof VIEWS)[number];
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -167,6 +168,8 @@ async function readView(db: Db, staff: StaffContext, view: View, q: Record<strin
       return overviewView(db, staff.userId);
     case "payday":
       return paydayView(db);
+    case "expenses":
+      return expensesView(db);
     case "money":
       return moneyView(db);
     case "projects":
@@ -339,13 +342,8 @@ async function handleAction(db: Db, staff: StaffContext, b: Record<string, unkno
         patch.ended_at = e;
       }
       if (Object.keys(patch).length === 0) throw new HttpError(400, "Nothing to change.");
+      // Moving an entry to another job re-prices it at that job's rate (database trigger).
       const after = await must(db.from("biz_time_entries").update(patch).eq("id", id).eq("user_id", me).select("*").single(), "time entry");
-      // "Always count this page as …": remembered for automatic tracking.
-      if (typeof b.rememberPage === "string" && /^[a-z0-9-]{1,40}$/.test(b.rememberPage) && patch.category_key) {
-        const { settings } = await loadSettings(db);
-        const pages = { ...settings.pageCategories, [b.rememberPage]: patch.category_key as string };
-        await must(db.from("biz_settings").update({ page_categories: pages, updated_by: me }).eq("id", true), "settings");
-      }
       await audit(staff, "time_entry_edited", "biz_time_entries", id, before, after);
       return { entry: after };
     }
@@ -381,20 +379,21 @@ async function handleAction(db: Db, staff: StaffContext, b: Record<string, unkno
     case "category.save": {
       const label = text(b.label, 60, "a name", true)!;
       const bucket = oneOf(b.bucket, ["revenue", "development", "admin"] as const, "a group");
-      const tracking = oneOf(b.tracking ?? "offline", ["dashboard", "offline"] as const, "how it's tracked");
       const active = b.active === undefined ? true : bool(b.active, "active");
+      // A job's own hourly rate; empty = the default rate. Applies to time logged from now on.
+      const rate_cents = b.rateCents === null || b.rateCents === undefined || b.rateCents === "" ? null : cents(b.rateCents, "hourly rate", { max: 100000 });
       let key = typeof b.key === "string" && b.key ? b.key : "";
       if (key) {
         if (!/^[a-z0-9_]{2,40}$/.test(key)) throw new HttpError(400, "Invalid category.");
         const before = await must(db.from("biz_categories").select("*").eq("key", key).maybeSingle(), "category");
         if (!before) throw new HttpError(404, "That category no longer exists.");
-        await must(db.from("biz_categories").update({ label, bucket, tracking, active }).eq("key", key), "category");
-        await audit(staff, "category_changed", "biz_categories", key, before, { label, bucket, tracking, active });
+        await must(db.from("biz_categories").update({ label, bucket, active, rate_cents }).eq("key", key), "category");
+        await audit(staff, "category_changed", "biz_categories", key, before, { label, bucket, active, rate_cents });
       } else {
         key = label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 36) || "custom";
         if (key.length < 2) key = `${key}_c`;
-        await must(db.from("biz_categories").insert({ key, label, bucket, tracking, active, sort: 200 }), "category");
-        await audit(staff, "category_created", "biz_categories", key, null, { label, bucket, tracking });
+        await must(db.from("biz_categories").insert({ key, label, bucket, tracking: "offline", active, rate_cents, sort: 200 }), "category");
+        await audit(staff, "category_created", "biz_categories", key, null, { label, bucket, rate_cents });
       }
       return settingsView(db);
     }
@@ -495,6 +494,7 @@ async function handleAction(db: Db, staff: StaffContext, b: Record<string, unkno
     }
 
     /* ------------------------------ transactions ------------------------------ */
+    // Saved from Money (answers with the Money view) or Expenses (view: "expenses").
     case "txn.save": {
       const id = uuidOrNull(b.id, "transaction");
       const t = txnInput(b);
@@ -508,7 +508,7 @@ async function handleAction(db: Db, staff: StaffContext, b: Record<string, unkno
         const created = await must(db.from("biz_transactions").insert({ ...t, source: "manual", created_by: me }).select("*").single(), "transaction");
         await audit(staff, "transaction_created", "biz_transactions", (created as { id: string }).id, null, created);
       }
-      return moneyView(db);
+      return b.view === "expenses" ? expensesView(db) : moneyView(db);
     }
 
     case "txn.void": {
@@ -523,7 +523,7 @@ async function handleAction(db: Db, staff: StaffContext, b: Record<string, unkno
         if (remaining.length === 0) await must(db.from("biz_paydays").update({ status: "approved", paid_at: null }).eq("id", prev.payday_id), "payday");
       }
       await audit(staff, "transaction_voided", "biz_transactions", id, before, { void_reason: reason });
-      return moneyView(db);
+      return b.view === "expenses" ? expensesView(db) : moneyView(db);
     }
 
     /* ------------------------------ imports ------------------------------ */
@@ -798,6 +798,10 @@ async function handleAction(db: Db, staff: StaffContext, b: Record<string, unkno
     }
 
     /* ------------------------------ payday ------------------------------ */
+    // payday.record: "I paid myself $X" — the decision and the owner draw in one
+    // step, only once the owner says the money has moved. payday.approve /
+    // payday.paid are the same in two steps (kept for weeks already approved).
+    case "payday.record":
     case "payday.approve":
     case "payday.skip": {
       const view = await paydayView(db);
@@ -805,12 +809,23 @@ async function handleAction(db: Db, staff: StaffContext, b: Record<string, unkno
       if (b.periodEnd !== review.period.end) throw new HttpError(409, "The pay period changed. Reload and review again.");
       if (review.decided) throw new HttpError(409, "This pay period has already been decided.");
       const skip = action === "payday.skip";
-      const hourly = skip ? 0 : cents(b.hourlyCents, "hourly-target draw", { optional: true });
-      const discretionary = skip ? 0 : cents(b.discretionaryCents, "discretionary draw", { optional: true });
-      if (!skip && hourly + discretionary <= 0) throw new HttpError(400, "Enter an amount to approve, or skip this payday.");
-      if (hourly > review.unpaidTargetCents) throw new HttpError(400, `The hourly-target part can be at most the unpaid target (${(review.unpaidTargetCents / 100).toFixed(2)}). Put anything more under discretionary.`);
-      const risky = review.recommendedCents == null || hourly + discretionary > review.maxSafeDrawCents;
-      if (!skip && risky && b.acknowledgeRisk !== true) {
+      const record = action === "payday.record";
+      let hourly = 0;
+      let discretionary = 0;
+      if (record) {
+        // One amount: earned pay first, anything beyond it is a discretionary draw.
+        const amount = cents(b.amountCents, "amount you paid yourself", { min: 1 });
+        hourly = Math.min(amount, review.unpaidTargetCents);
+        discretionary = amount - hourly;
+      } else if (!skip) {
+        hourly = cents(b.hourlyCents, "hourly-target draw", { optional: true });
+        discretionary = cents(b.discretionaryCents, "discretionary draw", { optional: true });
+        if (hourly + discretionary <= 0) throw new HttpError(400, "Enter an amount to approve, or skip this payday.");
+        if (hourly > review.unpaidTargetCents) throw new HttpError(400, `The hourly-target part can be at most the unpaid target (${(review.unpaidTargetCents / 100).toFixed(2)}). Put anything more under discretionary.`);
+      }
+      const paidOn = record ? paidOnDate(b.paidOn) : null;
+      const risky = !skip && (review.recommendedCents == null || hourly + discretionary > review.maxSafeDrawCents);
+      if (risky && b.acknowledgeRisk !== true) {
         throw new HttpError(409, review.recommendedCents == null
           ? "There's no safe recommendation (see what's missing). Confirm you understand the risk to approve anyway."
           : "That's more than the maximum safe draw. Confirm you understand the risk to approve anyway.");
@@ -819,7 +834,7 @@ async function handleAction(db: Db, staff: StaffContext, b: Record<string, unkno
         period_start: review.period.start,
         period_end: review.period.end,
         status: skip ? "skipped" : "approved",
-        snapshot: { review, capital: view.capital, profit: view.reviewProfit, approvedOverSafe: !skip && risky },
+        snapshot: { review, capital: view.capital, profit: view.reviewProfit, approvedOverSafe: risky },
         hours: Math.round(review.hours * 100) / 100,
         target_cents: review.targetCents,
         recommended_cents: review.recommendedCents,
@@ -830,26 +845,14 @@ async function handleAction(db: Db, staff: StaffContext, b: Record<string, unkno
       };
       const created = (await must(db.from("biz_paydays").insert(row).select("id").single(), "payday")) as { id: string };
       await audit(staff, skip ? "payday_skipped" : "payday_approved", "biz_paydays", created.id, null, { ...row, snapshot: undefined });
+      // Recorded as approved first: if the draw can't be saved, the week shows "approved, not paid" and can be retried.
+      if (record) await recordDraws(db, staff, created.id, paidOn!, uuidOrNull(b.accountId, "account"));
       return paydayView(db);
     }
 
     case "payday.paid": {
       const id = uuid(b.paydayId, "payday");
-      const p = (await must(db.from("biz_paydays").select("*").eq("id", id).maybeSingle(), "payday")) as
-        | { id: string; status: string; approved_hourly_cents: number; approved_discretionary_cents: number; period_end: string }
-        | null;
-      if (!p) throw new HttpError(404, "That payday no longer exists.");
-      if (p.status !== "approved") throw new HttpError(409, p.status === "paid" ? "That payday is already marked paid." : "Only an approved payday can be paid.");
-      const paidOn = date(b.paidOn, "the date the money moved");
-      const accountId = uuidOrNull(b.accountId, "account");
-      const base = { occurred_on: paidOn, kind: "owner_draw", account_id: accountId, payday_id: id, status: "manual", source: "manual", created_by: me };
-      const draws = [
-        p.approved_hourly_cents > 0 ? { ...base, amount_cents: p.approved_hourly_cents, draw_kind: "hourly", description: "Payday — hourly target" } : null,
-        p.approved_discretionary_cents > 0 ? { ...base, amount_cents: p.approved_discretionary_cents, draw_kind: "discretionary", description: "Payday — discretionary" } : null,
-      ].filter((d): d is NonNullable<typeof d> => d !== null);
-      await must(db.from("biz_transactions").insert(draws), "owner draw");
-      await must(db.from("biz_paydays").update({ status: "paid", paid_at: new Date().toISOString() }).eq("id", id).eq("status", "approved"), "payday");
-      await audit(staff, "payday_paid", "biz_paydays", id, null, { paidOn, accountId, draws });
+      await recordDraws(db, staff, id, paidOnDate(b.paidOn), uuidOrNull(b.accountId, "account"));
       return paydayView(db);
     }
 
@@ -904,6 +907,30 @@ async function handleAction(db: Db, staff: StaffContext, b: Record<string, unkno
 function oneOfCategory(v: unknown): string {
   if (typeof v !== "string" || !/^[a-z0-9_]{2,40}$/.test(v)) throw new HttpError(400, "Choose a work category.");
   return v;
+}
+
+/** The day a payment to the owner happened: a real date, and never in the future. */
+function paidOnDate(v: unknown): string {
+  const d = date(v, "the date the money moved");
+  if (d > localDate()) throw new HttpError(400, "Record the payment once the money has moved — the date can't be in the future.");
+  return d;
+}
+
+/** Turns an approved payday into owner draws (hourly, then discretionary) and marks it paid. */
+async function recordDraws(db: Db, staff: StaffContext, paydayId: string, paidOn: string, accountId: string | null): Promise<void> {
+  const p = (await must(db.from("biz_paydays").select("*").eq("id", paydayId).maybeSingle(), "payday")) as
+    | { id: string; status: string; approved_hourly_cents: number; approved_discretionary_cents: number }
+    | null;
+  if (!p) throw new HttpError(404, "That payday no longer exists.");
+  if (p.status !== "approved") throw new HttpError(409, p.status === "paid" ? "That payday is already marked paid." : "Only an approved payday can be paid.");
+  const base = { occurred_on: paidOn, kind: "owner_draw", account_id: accountId, payday_id: paydayId, status: "manual", source: "manual", created_by: staff.userId };
+  const draws = [
+    p.approved_hourly_cents > 0 ? { ...base, amount_cents: p.approved_hourly_cents, draw_kind: "hourly", description: "Pay — earned hours" } : null,
+    p.approved_discretionary_cents > 0 ? { ...base, amount_cents: p.approved_discretionary_cents, draw_kind: "discretionary", description: "Pay — extra (discretionary)" } : null,
+  ].filter((d): d is NonNullable<typeof d> => d !== null);
+  await must(db.from("biz_transactions").insert(draws), "owner draw");
+  await must(db.from("biz_paydays").update({ status: "paid", paid_at: new Date().toISOString() }).eq("id", paydayId).eq("status", "approved"), "payday");
+  await audit(staff, "payday_paid", "biz_paydays", paydayId, null, { paidOn, accountId, draws });
 }
 
 function numberIn(v: unknown, min: number, max: number, what: string, integer = false): number {

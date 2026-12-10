@@ -10,10 +10,10 @@ import {
   computeCapital,
   detectWork,
   earnedCents,
+  jobRateCents,
   goalProgress,
   guessMapping,
   hoursLabel,
-  idleMinutes,
   kindFitsDirection,
   lineHashInput,
   localDate,
@@ -355,6 +355,7 @@ describe("settings", () => {
 
   it("validates", () => {
     expect(validateSettings(DEFAULT_SETTINGS).ok).toBe(true);
+    expect(DEFAULT_SETTINGS).toMatchObject({ inactivityMinutes: 30, autoTrack: true });
     expect(validateSettings({ ...DEFAULT_SETTINGS, allocRevenuePct: 80 })).toEqual({ ok: false, error: expect.stringMatching(/100%/) });
     expect(validateSettings({ ...DEFAULT_SETTINGS, hourlyTargetCents: 20.5 }).ok).toBe(false);
     expect(validateSettings({ ...DEFAULT_SETTINGS, inactivityMinutes: 0 }).ok).toBe(false);
@@ -371,6 +372,8 @@ describe("work detection", () => {
     expect(detectWork(`/admin_dashboard/buying-leads?submission=${id}`)).toEqual({ page: "buying-lead", categoryKey: "collection_evaluation", collectionId: id });
     expect(detectWork("/admin_dashboard/buying-leads?submission=not-a-uuid").collectionId).toBeNull();
     expect(detectWork("/admin_dashboard/business/money")).toMatchObject({ page: "business-money", categoryKey: "bookkeeping" });
+    expect(detectWork("/admin_dashboard/business/expenses")).toMatchObject({ page: "business-expenses", categoryKey: "bookkeeping" });
+    expect(bizSubsectionOf("/admin_dashboard/business/expenses")).toBe("expenses");
     expect(detectWork("/admin_dashboard/inventory", { inventory: "card_pricing" }).categoryKey).toBe("card_pricing");
     expect(bizSubsectionOf("/admin_dashboard/business/payday?x=1")).toBe("payday");
     expect(bizSubsectionOf("/admin_dashboard/business/nope")).toBe("overview");
@@ -418,6 +421,7 @@ describe("CSV statements", () => {
     expect(suggestFor("USPS PO 123", -450, [])).toMatchObject({ kind: "expense", expenseCategory: "postage" });
     expect(suggestFor("STRIPE TRANSFER", 12000, [])).toMatchObject({ kind: "transfer" });
     expect(suggestFor("WHATNOT PAYOUT", 5000, [])).toMatchObject({ kind: "external_sale", channel: "whatnot" });
+    expect(suggestFor("CASEYS #3021 OMAHA", -4012, [])).toMatchObject({ kind: "expense", expenseCategory: "fuel" });
     expect(suggestFor("Random Diner", -2000, [])).toBeNull();
     expect(
       suggestFor("Random Diner", -2000, [
@@ -474,13 +478,22 @@ describe("timer helpers", () => {
     todayTargetCents: 667,
   };
 
-  it("counts elapsed time on the server's clock and idles from the latest activity", () => {
+  it("counts elapsed time on the server's clock", () => {
     const now = new Date("2026-06-12T15:30:00.000Z").getTime();
     expect(runningSeconds(view, now, 0)).toBe(1800);
     expect(runningSeconds(view, now, 60_000)).toBe(1860);
-    expect(idleMinutes(view, now, 0, null)).toBe(20);
-    expect(idleMinutes(view, now, 0, new Date("2026-06-12T15:28:00.000Z").getTime())).toBe(2);
     expect(runningSeconds({ ...view, state: "paused" }, now, 0)).toBe(0);
+  });
+
+  it("prices work at the job's own rate, else the default", () => {
+    const cats = [
+      { key: "order_fulfillment", rateCents: 1500 },
+      { key: "card_pricing", rateCents: null },
+    ];
+    expect(jobRateCents(cats, "order_fulfillment", 2000)).toBe(1500);
+    expect(jobRateCents(cats, "card_pricing", 2000)).toBe(2000);
+    expect(jobRateCents(cats, "unknown", 2000)).toBe(2000);
+    expect(jobRateCents(null, "order_fulfillment", 2000)).toBe(2000);
   });
 
   it("formats", () => {

@@ -107,20 +107,20 @@ export function BizOverview({ onGo }: { onGo: (key: string) => void }) {
       {(payday.isPayday || payday.unpaidTargetCents > 0) && !decided && (
         <div className={`gg-card gg-biz-callout ${payday.recommendedCents ? "gg-biz-callout--good" : ""}`}>
           <div>
-            <strong>{payday.isPayday ? "It's payday." : "Payday review"}</strong>{" "}
+            <strong>{payday.isPayday ? "It's payday." : "Pay"}</strong>{" "}
             {payday.recommendedCents != null
-              ? `Recommended owner draw for ${payday.period.label}: ${money(payday.recommendedCents)}.`
-              : `A recommendation for ${payday.period.label} is withheld: ${payday.blockers[0] ?? "data is missing"}.`}
+              ? `Safe to pay yourself for ${payday.period.label}: ${money(payday.recommendedCents)}.`
+              : `Not sure yet what's safe to pay yourself for ${payday.period.label}: ${payday.blockers[0] ?? "data is missing"}.`}
           </div>
           <Button variant="primary" onClick={() => onGo("payday")}>
-            Review payday
+            Pay yourself
           </Button>
         </div>
       )}
 
       <div className="gg-biz-kpis">
-        <Kpi label="Today" icon="clock" value={hoursLabel(data.today.seconds)} caption={`${money(data.today.targetCents)} target pay`} onClick={() => onGo("time")} />
-        <Kpi label="This pay week" icon="clock" value={hoursLabel(week.hours * 3600)} caption={`${money(week.targetCents)} target pay earned`} onClick={() => onGo("time")} />
+        <Kpi label="Today" icon="clock" value={hoursLabel(data.today.seconds)} caption={`${money(data.today.targetCents)} earned`} onClick={() => onGo("time")} />
+        <Kpi label="This pay week" icon="clock" value={hoursLabel(week.hours * 3600)} caption={`${money(week.targetCents)} earned`} onClick={() => onGo("time")} />
         <Kpi
           label="Household this week"
           icon="dollar"
@@ -129,10 +129,10 @@ export function BizOverview({ onGo }: { onGo: (key: string) => void }) {
           tone={household.weekly.goalCents > 0 && household.weekly.paidCents >= household.weekly.goalCents ? "good" : "default"}
         />
         <Kpi
-          label="Next payday"
+          label="Pay"
           icon="briefcase"
-          value={decided ? (decided.status === "skipped" ? "Skipped" : money(decided.approvedHourlyCents + decided.approvedDiscretionaryCents)) : payday.recommendedCents != null ? money(payday.recommendedCents) : "Withheld"}
-          caption={decided ? `${decided.status} · ${payday.period.label}` : `Safe maximum ${money(payday.maxSafeDrawCents)}`}
+          value={decided ? (decided.status === "skipped" ? "Skipped" : money(decided.approvedHourlyCents + decided.approvedDiscretionaryCents)) : payday.recommendedCents != null ? money(payday.recommendedCents) : "Not sure yet"}
+          caption={decided ? `${decided.status} · ${payday.period.label}` : `Safe to pay yourself · ${payday.period.label}`}
           tone={decided ? "good" : payday.recommendedCents == null ? "warn" : "brand"}
           onClick={() => onGo("payday")}
         />

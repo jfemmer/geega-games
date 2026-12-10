@@ -6,22 +6,24 @@ import { BIZ_ADMIN_BASE, BIZ_SUBSECTIONS, bizSubsectionOf, type BizSubsection } 
 import { BizOverview } from "./BizOverview";
 import { BizTime } from "./BizTime";
 import { BizPayday } from "./BizPayday";
+import { BizExpenses } from "./BizExpenses";
 import { BizMoney } from "./BizMoney";
 import { BizProjects } from "./BizProjects";
 import { BizSettings } from "./BizSettings";
 
-// Business (owner only): time worked, owner pay, money, the weekly payday and
+// Business (owner only): time worked, owner pay, expenses, money, projects and
 // the financial reset. Each subsection is its own path
 // (/admin_dashboard/business/<key>) so the sidebar, back button and links
 // work; the tabs repeat them for phones.
 
 const DESCRIPTIONS: Record<BizSubsection, string> = {
   overview: "Whether Geega Games can pay you, how much capital it has, and where your time went.",
-  time: "Hours worked: confirm held time, fix categories, add work done away from the dashboard.",
-  payday: "This week's financially safe owner draw, and a record of every payday.",
-  money: "Cash, expenses, other sales channels, statement imports and anything that needs review.",
+  time: "Hours worked by job, and time you add or fix by hand.",
+  payday: "What you earned, what's safe to pay yourself, and a record of every week.",
+  expenses: "Inventory, gas, supplies and everything else the business spends.",
+  money: "Cash, other sales channels, statement imports and anything that needs review.",
   projects: "Business-development projects: hours and money in, verified results out.",
-  settings: "Targets, reserves, goals, work categories and the financial reset.",
+  settings: "Hourly rates per job, packing timer, reserves, goals and the financial reset.",
 };
 
 export function BusinessPage({ path, onNavigate }: { path: string; onNavigate: (path: string) => void }) {
@@ -54,6 +56,7 @@ export function BusinessPage({ path, onNavigate }: { path: string; onNavigate: (
       {sub === "overview" && <BizOverview onGo={go} />}
       {sub === "time" && <BizTime />}
       {sub === "payday" && <BizPayday onGo={go} />}
+      {sub === "expenses" && <BizExpenses />}
       {sub === "money" && <BizMoney />}
       {sub === "projects" && <BizProjects />}
       {sub === "settings" && <BizSettings onGo={go} />}

@@ -2,9 +2,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "./supabaseAdmin.js";
 import {
   BUCKET_LABELS,
+  addDays,
   allocationAdvice,
   allocationOf,
   buildPayday,
+  chicagoMidnight,
   computeCapital,
   dayOf,
   goalProgress,
@@ -77,7 +79,10 @@ export async function loadSettings(db: Db): Promise<{ settings: BizSettings; upd
 }
 
 export async function loadCategories(db: Db): Promise<BizCategory[]> {
-  return rows<BizCategory>(db.from("biz_categories").select("key, label, bucket, tracking, sort, active").order("sort").order("label"));
+  const list = await rows<Omit<BizCategory, "rateCents"> & { rate_cents?: number | null }>(
+    db.from("biz_categories").select("key, label, bucket, tracking, sort, active, rate_cents").order("sort").order("label"),
+  );
+  return list.map(({ rate_cents, ...c }) => ({ ...c, rateCents: rate_cents ?? null }));
 }
 
 export function periodTotals(db: Db, p: { start: string; end: string }): Promise<PeriodTotals> {
@@ -90,6 +95,19 @@ export function loadPosition(db: Db): Promise<Position> {
 
 export function timerOp(db: Db, userId: string, op: string, args: Record<string, unknown> = {}): Promise<TimerView> {
   return rpc<TimerView>(db, "biz_timer_op", { p_user: userId, p_op: op, p_args: args });
+}
+
+/**
+ * The owner started packing an order (pack_start) or it left packing
+ * (pack_done): starts or stops the automatic packing timer. Never throws —
+ * a timer problem must never fail the order update that triggered it.
+ */
+export async function packingTimer(db: Db, userId: string, op: "pack_start" | "pack_done", orderId: string): Promise<void> {
+  try {
+    await timerOp(db, userId, op, { orderId });
+  } catch (err) {
+    console.error(`[business] ${op} for order ${orderId} failed:`, err);
+  }
 }
 
 /** Where cumulative compensation is counted from: the active reset, or the beginning. */
@@ -447,6 +465,108 @@ export async function moneyView(db: Db, now = new Date()) {
     accounts,
     sources,
     runs: runs.slice(0, 15),
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * Expenses
+ * ------------------------------------------------------------------ */
+
+export interface ExpenseRow {
+  id: string;
+  occurred_on: string;
+  kind: "expense" | "collection_purchase";
+  amount_cents: number;
+  expense_category: string | null;
+  account_id: string | null;
+  description: string | null;
+  status: string;
+  source: string;
+}
+
+export interface LeadPurchase {
+  id: string;
+  occurredOn: string;
+  label: string;
+  purchaseCents: number;
+  costsCents: number;
+}
+
+/**
+ * Money spent running the business: expenses, inventory bought outside Buying
+ * Leads (collection_purchase), and — read only, so nothing is entered twice —
+ * purchases recorded on Buying Leads. Totals come from biz_period_totals, the
+ * same numbers profit uses.
+ */
+export async function expensesView(db: Db, now = new Date()) {
+  const month = monthOf(now);
+  const year = yearOf(now);
+  const upto = (p: Period) => ({ start: p.start, end: new Date(Math.min(new Date(p.end).getTime(), now.getTime())).toISOString() });
+  const since = addDays(localDate(now), -90);
+  const sinceMs = chicagoMidnight(since).getTime();
+  const [monthT, yearT, expenses, leads, accounts] = await Promise.all([
+    periodTotals(db, upto(month)),
+    periodTotals(db, upto(year)),
+    rows<ExpenseRow>(
+      db
+        .from("biz_transactions")
+        .select("id, occurred_on, kind, amount_cents, expense_category, account_id, description, status, source, created_at")
+        .in("kind", ["expense", "collection_purchase"])
+        .is("voided_at", null)
+        .gte("occurred_on", since)
+        .order("occurred_on", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(300),
+    ),
+    rows<{
+      id: string;
+      reference_number: string | null;
+      first_name: string | null;
+      last_name: string | null;
+      purchase_amount_cents: number;
+      acquisition_cost_cents: number | null;
+      closed_at: string | null;
+      updated_at: string;
+    }>(
+      db
+        .from("sell_submissions")
+        .select("id, reference_number, first_name, last_name, purchase_amount_cents, acquisition_cost_cents, closed_at, updated_at")
+        .eq("status", "completed")
+        .not("purchase_amount_cents", "is", null)
+        // updated_at is never before closed_at, so this keeps every lead closed since `since`.
+        .gte("updated_at", new Date(sinceMs).toISOString())
+        .limit(300),
+    ),
+    rows<{ id: string; name: string; active: boolean }>(db.from("biz_accounts").select("id, name, active").order("sort").order("name")),
+  ]);
+  const summary = (t: PeriodTotals) => ({
+    expensesCents: t.expenses.totalCents,
+    byCategory: t.expenses.byCategory,
+    inventoryCents: t.purchases.leadCents + t.purchases.otherCents,
+    inventoryFromLeadsCents: t.purchases.leadCents,
+  });
+  const leadPurchases: LeadPurchase[] = leads
+    .map((l) => {
+      const at = l.closed_at ?? l.updated_at;
+      const who = [l.first_name, l.last_name ? `${l.last_name.slice(0, 1)}.` : ""].filter(Boolean).join(" ");
+      return {
+        id: l.id,
+        at,
+        occurredOn: localDate(new Date(at)),
+        label: [l.reference_number, who].filter(Boolean).join(" · ") || "Buying lead",
+        purchaseCents: l.purchase_amount_cents,
+        costsCents: l.acquisition_cost_cents ?? 0,
+      };
+    })
+    .filter((l) => new Date(l.at).getTime() >= sinceMs)
+    .sort((a, b) => (a.at < b.at ? 1 : -1))
+    .map(({ at: _at, ...l }) => l);
+  return {
+    month: { period: month, ...summary(monthT) },
+    year: { period: year, ...summary(yearT) },
+    expenses,
+    leadPurchases,
+    accounts: accounts.filter((a) => a.active !== false).map(({ id, name }) => ({ id, name })),
   };
 }
 

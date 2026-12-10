@@ -10,7 +10,7 @@ import {
   clockLabel,
   earnedCents,
   hoursLabel,
-  idleMinutes,
+  jobRateCents,
   money,
   runningSeconds,
   type Bucket,
@@ -18,12 +18,12 @@ import {
 } from "../../utils/business";
 
 // The owner's work timer, always in the top bar (owner role only, like the
-// Business pages). Start / pause / resume / stop / switch, the current
-// category, collection or project, elapsed time and the target pay it's
-// earning. Shows automatic tracking when that's what's counting, asks
-// "still working?" in place (never a pop-up) after the idle limit, and keeps
-// working offline. Opening /admin_dashboard?start=<category> starts a timer
-// in one tap — that's what home-screen and Shortcuts links use.
+// Business pages). Start / pause / resume / stop / switch, the current job,
+// collection or project, elapsed time and the pay it's earning at that job's
+// rate. The only automatic timer is the packing one: "Start packing" on an
+// order starts it and it stops when packing is done (see biz_timer_op). It
+// keeps working offline. Opening /admin_dashboard?start=<category> starts a
+// timer in one tap — that's what home-screen and Shortcuts links use.
 
 function useTimer() {
   return useSyncExternalStore(bizTimer.subscribe, bizTimer.getSnapshot, bizTimer.getSnapshot);
@@ -87,8 +87,8 @@ function TimerWidgetInner({ path, onNavigate }: { path: string; onNavigate: (pat
   const elapsed = view ? runningSeconds(view, now, snap.clockOffsetMs) : 0;
   const lookups = bizTimer.cachedLookups();
   const category = lookups?.categories.find((c) => c.key === (running ? view?.entry?.categoryKey : view?.pausedContext?.category_key));
-  const idle = view ? idleMinutes(view, now, snap.clockOffsetMs, snap.lastLocalActivity) : 0;
-  const idleRule = running && view?.entry?.source !== "auto" && category?.tracking === "dashboard" && snap.settings != null && idle >= snap.settings.inactivityMinutes;
+  const packing = running && view?.entry?.source === "auto";
+  const packingOrders = view?.entry?.packingOrders ?? 0;
 
   useEffect(() => {
     if (running || paused) void bizTimer.loadLookups().catch(() => undefined);
@@ -98,7 +98,7 @@ function TimerWidgetInner({ path, onNavigate }: { path: string; onNavigate: (pat
   let tone: string;
   if (running) {
     label = clockLabel(elapsed);
-    tone = idleRule ? "idle" : view?.entry?.source === "auto" ? "auto" : "running";
+    tone = packing ? "auto" : "running";
   } else if (paused) {
     label = "Paused";
     tone = "paused";
@@ -119,15 +119,17 @@ function TimerWidgetInner({ path, onNavigate }: { path: string; onNavigate: (pat
         aria-expanded={open}
         aria-label={
           running
-            ? `Timer running: ${category?.label ?? "work"}, ${clockLabel(elapsed)}${idleRule ? ", idle" : ""}`
+            ? `Timer running: ${packing ? "packing orders" : (category?.label ?? "work")}, ${clockLabel(elapsed)}`
             : paused
               ? "Timer paused"
               : "Work timer"
         }
       >
-        <Icon name={running ? (idleRule ? "pause" : "clock") : paused ? "pause" : "play"} size={16} />
+        <Icon name={running ? (packing ? "package" : "clock") : paused ? "pause" : "play"} size={16} />
         <span className="gg-timer__time">{label}</span>
-        {running && category && <span className="gg-timer__cat">{view?.entry?.source === "auto" ? `Auto · ${category.label}` : category.label}</span>}
+        {running && (packing || category) && (
+          <span className="gg-timer__cat">{packing ? (packingOrders > 1 ? `Packing ${packingOrders} orders` : "Packing") : category!.label}</span>
+        )}
         {snap.queued > 0 && <Icon name="cloudOff" size={14} className="gg-timer__offline" title="Offline — will sync" />}
         {(view?.pendingCount ?? 0) > 0 && <span className="gg-badge-count">{view?.pendingCount}</span>}
       </button>
@@ -136,8 +138,6 @@ function TimerWidgetInner({ path, onNavigate }: { path: string; onNavigate: (pat
           snap={snap}
           elapsed={elapsed}
           now={now}
-          idle={idle}
-          idleRule={idleRule}
           detected={bizTimer.detect()}
           onClose={() => setOpen(false)}
           onNavigate={(p) => {
@@ -160,8 +160,6 @@ function TimerPanel({
   snap,
   elapsed,
   now,
-  idle,
-  idleRule,
   detected,
   onClose,
   onNavigate,
@@ -169,8 +167,6 @@ function TimerPanel({
   snap: ReturnType<typeof useTimer>;
   elapsed: number;
   now: number;
-  idle: number;
-  idleRule: boolean;
   detected: { categoryKey: string; collectionId: string | null };
   onClose: () => void;
   onNavigate: (path: string) => void;
@@ -178,6 +174,8 @@ function TimerPanel({
   const view = snap.view;
   const running = view?.state === "running" && !!view.entry;
   const paused = view?.state === "paused";
+  const packing = running && view?.entry?.source === "auto";
+  const packingOrders = view?.entry?.packingOrders ?? 0;
   const [lookups, setLookups] = useState<Lookups | null>(bizTimer.cachedLookups());
   const [lookupError, setLookupError] = useState<string | null>(null);
   useEffect(() => {
@@ -207,9 +205,10 @@ function TimerPanel({
   const groups = useMemo(() => groupCategories(lookups?.categories ?? []), [lookups]);
   const catLabel = (key: string) => lookups?.categories.find((c) => c.key === key)?.label ?? key.replace(/_/g, " ");
   const context = { categoryKey, collectionId: collectionId || null, projectId: projectId || null, note: note.trim() || null };
-  const rate = view?.entry?.rateCents ?? snap.settings?.hourlyTargetCents ?? 0;
+  const defaultRate = snap.settings?.hourlyTargetCents ?? 0;
+  const rate = view?.entry?.rateCents ?? jobRateCents(lookups?.categories, categoryKey, defaultRate);
   const todaySeconds = (view?.todaySeconds ?? 0) + (running ? Math.max(0, (now + snap.clockOffsetMs - new Date(view!.serverNow).getTime()) / 1000) : 0);
-  const lastActivity = view?.lastActivityAt ? new Date(Math.max(new Date(view.lastActivityAt).getTime(), (snap.lastLocalActivity ?? 0) + snap.clockOffsetMs)) : null;
+  const optionLabel = (c: BizCategory) => (c.rateCents != null && c.rateCents !== defaultRate ? `${c.label} · ${money(c.rateCents)}/h` : c.label);
 
   const run = (fn: () => Promise<void>) => void fn().catch(() => undefined);
 
@@ -218,11 +217,11 @@ function TimerPanel({
       <header className="gg-timer-panel__head">
         <div>
           <div className="gg-timer-panel__status">
-            {running ? (view?.entry?.source === "auto" ? "Tracking automatically" : "Timer running") : paused ? "Paused" : "Not tracking"}
+            {packing ? "Packing orders · tracked automatically" : running ? "Timer running" : paused ? "Paused" : "Not tracking"}
           </div>
           <div className="gg-timer-panel__clock">{running ? clockLabel(elapsed) : paused ? "—" : "0:00:00"}</div>
           <div className="gg-timer-panel__sub">
-            {running ? `${money(earnedCents(elapsed, rate))} target pay this session · ` : ""}
+            {running ? `${money(earnedCents(elapsed, rate))} earned this session (${money(rate)}/h) · ` : ""}
             Today {hoursLabel(todaySeconds)} · {money((view?.todayTargetCents ?? 0) + (running ? earnedCents(Math.max(0, todaySeconds - (view?.todaySeconds ?? 0)), rate) : 0))}
           </div>
         </div>
@@ -246,30 +245,20 @@ function TimerPanel({
       )}
       {view?.notice && (
         <p className="gg-timer-panel__note gg-timer-panel__note--warn">
-          {view.notice === "stale_timer"
-            ? "A timer was left running, so it was stopped at your last activity."
-            : `A session passed ${snap.settings ? "the offline limit" : "its limit"}, so it was stopped.`}{" "}
-          The extra time is waiting for your review.
+          {view.notice === "packing_idle"
+            ? `The packing timer stopped at your last activity on Orders${view.packingActivityAt ? ` (${timeFmt.format(new Date(view.packingActivityAt))})` : ""}, after ${snap.settings?.inactivityMinutes ?? 30} quiet minutes. Add any missing time in the time log.`
+            : view.notice === "long_session"
+              ? `A timer ran past ${snap.settings?.maxOfflineHours ?? 6} hours, so it was stopped there. The extra time is waiting for your review.`
+              : "A timer was left running, so it was stopped. The extra time is waiting for your review."}{" "}
+          <button type="button" className="gg-linkbtn" disabled={snap.busy} onClick={() => run(() => bizTimer.act("keep"))}>
+            OK
+          </button>
         </p>
       )}
-
-      {idleRule && (
-        <div className="gg-timer-panel__idle" role="status">
-          <strong>No dashboard activity for {Math.floor(idle)} minutes.</strong> Still working (reading, sorting cards, on a call)?
-          <div className="gg-timer-panel__row">
-            <button type="button" className="gg-btn gg-btn--primary gg-btn--sm" disabled={snap.busy} onClick={() => run(() => bizTimer.act("keep"))}>
-              Yes, keep counting
-            </button>
-            <button
-              type="button"
-              className="gg-btn gg-btn--secondary gg-btn--sm"
-              disabled={snap.busy || !lastActivity}
-              onClick={() => run(() => bizTimer.act("stop", { at: lastActivity!.toISOString() }))}
-            >
-              No — stop at {lastActivity ? timeFmt.format(lastActivity) : "last activity"}
-            </button>
-          </div>
-        </div>
+      {packing && (
+        <p className="gg-timer-panel__note">
+          <Icon name="package" size={14} /> Started when you began packing{packingOrders > 1 ? ` (${packingOrders} orders open)` : ""}. It stops by itself when you mark {packingOrders > 1 ? "them" : "it"} ready to ship, or at your last activity on Orders after {snap.settings?.inactivityMinutes ?? 30} quiet minutes.
+        </p>
       )}
 
       <div className="gg-timer-panel__form">
@@ -282,7 +271,7 @@ function TimerPanel({
             <optgroup key={bucket} label={BUCKET_LABELS[bucket]}>
               {groups[bucket].map((c) => (
                 <option key={c.key} value={c.key}>
-                  {c.label}
+                  {optionLabel(c)}
                 </option>
               ))}
             </optgroup>
@@ -379,8 +368,12 @@ function TimerPanel({
           Business overview
         </button>
       </footer>
-      {snap.settings?.autoTrack && !running && !paused && (
-        <p className="gg-timer-panel__hint">Work you do in the dashboard is tracked automatically. Start a timer for work away from it.</p>
+      {!running && !paused && (
+        <p className="gg-timer-panel__hint">
+          {snap.settings?.autoTrack
+            ? "Starting to pack an order starts a timer by itself. For anything else, start one here — it runs until you stop it."
+            : "Start a timer for any work — it runs until you stop it."}
+        </p>
       )}
     </div>
   );

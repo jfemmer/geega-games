@@ -54,7 +54,7 @@ interface TimeData {
 
 const REASONS: Record<NonNullable<Entry["pending_reason"]>, string> = {
   idle: "No dashboard activity",
-  long_session: "Past the offline-session limit",
+  long_session: "Past the longest-session limit",
   stale_timer: "Timer left running",
   suggestion: "Suggested",
 };
@@ -194,7 +194,7 @@ export function BizTime() {
           }
         >
           {data.pending.length === 0 ? (
-            <p className="gg-muted">Nothing waiting. Quiet stretches while a timer runs, over-long offline sessions and forgotten timers land here instead of being counted.</p>
+            <p className="gg-muted">Nothing waiting. Time past the longest-session limit (a forgotten timer) lands here instead of being counted.</p>
           ) : (
             <ul className="gg-biz-entries">
               {data.pending.map((e) => (
@@ -255,7 +255,7 @@ export function BizTime() {
                       <div className="gg-biz-entry__main">
                         <div>
                           {cat(e.category_key)?.label ?? e.category_key}{" "}
-                          {e.source === "auto" && <Badge tone="info">auto</Badge>}
+                          {e.source === "auto" && <Badge tone="info">packing</Badge>}
                           {e.source === "manual" && <Badge tone="neutral">manual</Badge>}
                           {e.status === "rejected" && <Badge tone="danger">discarded</Badge>}
                           {!e.ended_at && <Badge tone="success" dot>running</Badge>}
@@ -278,9 +278,9 @@ export function BizTime() {
         )}
       </SectionCard>
 
-      <SectionCard title="Work away from the dashboard">
+      <SectionCard title="One-tap timers">
         <p>
-          Dashboard work is tracked automatically. For everything else — sorting cards, driving, streaming, coding, working with Claude — tap a one-tap timer in the top bar, or save these links to your phone's home screen (Share → Add to Home Screen) or an iPhone Shortcut ("Open URL"). Opening one starts that timer.
+          Packing orders is tracked by itself: starting to pack an order starts a timer, and it stops when the order is ready to ship. For everything else — sorting cards, driving, streaming, coding, working with Claude — start a timer from the top bar, or save these links to your phone's home screen (Share → Add to Home Screen) or an iPhone Shortcut ("Open URL"). Opening one starts that timer; it runs until you stop it.
         </p>
         <ul className="gg-biz-shortcuts">
           {QUICK_TIMERS.map((q) => {
@@ -326,9 +326,7 @@ function EntryModal({ data, entry, onClose, onSaved }: { data: TimeData; entry?:
   const [collectionId, setCollectionId] = useState(entry?.collection_id ?? "");
   const [projectId, setProjectId] = useState(entry?.project_id ?? "");
   const [note, setNote] = useState(entry?.note ?? "");
-  const [rememberPage, setRememberPage] = useState(false);
   const [saving, setSaving] = useState(false);
-  const page = entry?.source === "auto" && entry.evidence?.pages ? Object.entries(entry.evidence.pages).sort((a, b) => b[1] - a[1])[0]?.[0] : undefined;
   const groups: Record<Bucket, BizCategory[]> = { revenue: [], development: [], admin: [] };
   for (const c of data.categories) if (c.active || c.key === categoryKey) groups[c.bucket].push(c);
 
@@ -353,7 +351,6 @@ function EntryModal({ data, entry, onClose, onSaved }: { data: TimeData; entry?:
           note,
           startedAt: s,
           endedAt: e,
-          ...(rememberPage && page ? { rememberPage: page } : {}),
         });
         toast.success("Entry updated.");
       } else {
@@ -476,11 +473,8 @@ function EntryModal({ data, entry, onClose, onSaved }: { data: TimeData; entry?:
           Note
         </label>
         <input id="biz-entry-note" className="gg-input" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
-        {page && entry && categoryKey !== entry.category_key && (
-          <label className="gg-check-inline">
-            <input type="checkbox" checked={rememberPage} onChange={(e) => setRememberPage(e.target.checked)} />
-            Always count work on the “{page}” page as {data.categories.find((c) => c.key === categoryKey)?.label}
-          </label>
+        {entry && categoryKey !== entry.category_key && (
+          <p className="gg-muted">Moving it to another job pays it at that job's rate.</p>
         )}
         {entry?.status === "pending" && <p className="gg-muted">Saving keeps it held; confirm it from the list to count it.</p>}
         <p className="gg-muted">Times are Central (America/Chicago). Counted time can't overlap other counted time.</p>

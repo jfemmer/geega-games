@@ -17,6 +17,7 @@ import {
 } from "../_lib/staff.js";
 import type { Database } from "../../src/types/database.js";
 import { sendOrderStatusEmail } from "../_lib/orderStatusEmail.js";
+import { bizDb, packingTimer } from "../_lib/businessData.js";
 import { logAdminAction } from "../_lib/auditLog.js";
 import { sendPickupReadyEmail } from "../_lib/pickupEmails.js";
 import { UUID_RE, loadLivePrices, yardSaleDbError } from "../_lib/yardSale.js";
@@ -814,6 +815,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             await sendOrderStatusEmail(orderId, "cancelled");
           } catch (mailErr) {
             console.error("[admin/orders/set-status] cancellation email failed", mailErr);
+          }
+        }
+        // The owner's automatic packing timer (Business → Time): starts when they
+        // start packing an order, stops once the orders they started are ready
+        // to ship or cancelled. Owner only (staff time isn't tracked), and it
+        // never fails the status change.
+        if (staff.role === "admin") {
+          if (nextStatus === "packing" && existing.status !== "packing") {
+            await packingTimer(bizDb(), staff.userId, "pack_start", orderId);
+          } else if (nextStatus !== "packing" && existing.status === "packing") {
+            await packingTimer(bizDb(), staff.userId, "pack_done", orderId);
           }
         }
         await logAdminAction(admin, staff, {

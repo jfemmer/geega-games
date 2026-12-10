@@ -4,7 +4,8 @@ import { createFakeState, createFakeSupabase, fakeId, fakeResponse, type FakeSta
 // /api/admin/business: owner only, validates everything it writes, maps
 // overlapping time to a clear 409, refuses an unsafe payday without explicit
 // acknowledgement, never records a draw before the owner confirms the money
-// moved, and imports statements duplicate-proof.
+// moved, imports statements duplicate-proof, keeps per-job hourly rates, and
+// lists expenses (inventory buys included, Buying Lead purchases read only).
 
 let state: FakeState = createFakeState();
 vi.mock("../api/_lib/supabaseAdmin.js", () => ({ getSupabaseAdmin: () => createFakeSupabase(state) }));
@@ -56,6 +57,7 @@ beforeEach(() => {
   for (const t of [
     "biz_settings", "biz_time_entries", "biz_transactions", "biz_import_batches", "biz_import_lines", "biz_rules", "biz_paydays",
     "biz_recurring_expenses", "biz_obligations", "biz_accounts", "biz_automation_runs", "biz_balance_snapshots", "admin_audit_log", "orders",
+    "biz_categories", "biz_resets", "biz_rate_history", "sell_submissions",
   ]) state.tables[t] = [];
   state.tables.biz_settings = [{ id: true, hourly_target_cents: 2000, payday_weekday: 5 }];
   state.tables.biz_accounts = [{ id: accountId, name: "Checking", kind: "bank", counts_as_cash: true, sort: 1 }];
@@ -156,7 +158,7 @@ describe("time entries", () => {
     expect(res.body.message).toMatch(/overlaps/);
   });
 
-  it("only edits the owner's own stopped entries, and can remember a page's category", async () => {
+  it("only edits the owner's own stopped entries", async () => {
     const id = fakeId();
     state.tables.biz_time_entries.push({ id, user_id: ownerId, started_at: hourAgo(), ended_at: null, category_key: "inventory_processing", source: "auto" });
     expect((await post({ action: "entry.update", id, startedAt: hourAgo() })).statusCode).toBe(400);
@@ -164,7 +166,8 @@ describe("time entries", () => {
     const res = await post({ action: "entry.update", id, categoryKey: "card_pricing", rememberPage: "inventory" });
     expect(res.statusCode).toBe(200);
     expect(state.tables.biz_time_entries[0].category_key).toBe("card_pricing");
-    expect(state.tables.biz_settings[0].page_categories).toEqual({ inventory: "card_pricing" });
+    // Page categories belonged to automatic page tracking, which is gone.
+    expect(state.tables.biz_settings[0].page_categories).toBeUndefined();
     expect((await post({ action: "entry.update", id: fakeId(), note: "x" })).statusCode).toBe(404);
   });
 });
@@ -205,6 +208,81 @@ describe("money", () => {
     expect(state.tables.biz_import_lines[0]).toMatchObject({ status: "created" });
     expect(state.tables.biz_rules[0]).toMatchObject({ pattern: "canva", kind: "expense", expense_category: "software" });
     expect((await post({ action: "line.resolve", id, resolution: "ignore" })).statusCode).toBe(409);
+  });
+});
+
+describe("jobs and hourly rates", () => {
+  beforeEach(() => {
+    state.tables.biz_categories = [
+      { key: "order_fulfillment", label: "Packing and shipping orders", bucket: "revenue", tracking: "offline", sort: 20, active: true, rate_cents: null },
+    ];
+  });
+
+  it("sets and clears a job's own rate, and lists it with the jobs", async () => {
+    let res = await post({ action: "category.save", key: "order_fulfillment", label: "Packing orders", bucket: "revenue", rateCents: 1500 });
+    expect(res.statusCode).toBe(200);
+    expect(state.tables.biz_categories[0]).toMatchObject({ label: "Packing orders", rate_cents: 1500 });
+    expect((res.body.categories as { key: string; rateCents: number | null }[])[0]).toMatchObject({ key: "order_fulfillment", rateCents: 1500 });
+    expect(state.tables.admin_audit_log.at(-1)).toMatchObject({ action: "business.category_changed" });
+
+    res = await post({ action: "category.save", key: "order_fulfillment", label: "Packing orders", bucket: "revenue", rateCents: null });
+    expect(state.tables.biz_categories[0].rate_cents).toBeNull();
+    expect((await post({ action: "category.save", key: "order_fulfillment", label: "x", bucket: "revenue", rateCents: 12.5 })).statusCode).toBe(400);
+    expect((await post({ action: "category.save", key: "order_fulfillment", label: "x", bucket: "revenue", rateCents: 100001 })).statusCode).toBe(400);
+
+    res = await post({ action: "category.save", label: "Whatnot shows", bucket: "revenue", rateCents: 2500 });
+    expect(state.tables.biz_categories.at(-1)).toMatchObject({ key: "whatnot_shows", rate_cents: 2500, active: true });
+  });
+
+  it("gives the timer and time pages each job's rate", async () => {
+    state.tables.biz_categories[0].rate_cents = 1800;
+    const res = await call("GET", { query: { view: "lookups" } });
+    expect((res.body.categories as { rateCents: number }[])[0].rateCents).toBe(1800);
+  });
+});
+
+describe("expenses", () => {
+  beforeEach(() => {
+    periodTotals = () => ({
+      ...EMPTY_TOTALS,
+      expenses: { totalCents: 6512, byCategory: { fuel: 4012, shipping_supplies: 2500 } },
+      purchases: { leadCount: 1, leadCents: 31500, otherCount: 1, otherCents: 12000 },
+    });
+  });
+
+  it("adds gas, inventory and other expenses and answers with the Expenses page", async () => {
+    const gas = await post({ action: "txn.save", view: "expenses", kind: "expense", expenseCategory: "fuel", occurredOn: "2026-12-01", amountCents: 4012, description: "Casey's — trip to Lincoln" });
+    expect(gas.statusCode).toBe(200);
+    const cards = await post({ action: "txn.save", view: "expenses", kind: "collection_purchase", occurredOn: "2026-12-02", amountCents: 12000, description: "Binder from a show" });
+    expect(cards.statusCode).toBe(200);
+    expect(state.tables.biz_transactions.map((t) => [t.kind, t.expense_category, t.amount_cents])).toEqual([
+      ["expense", "fuel", 4012],
+      ["collection_purchase", null, 12000],
+    ]);
+    const body = cards.body as { month: { expensesCents: number; inventoryCents: number; byCategory: Record<string, number> }; expenses: unknown[] };
+    // Inventory is kept apart from expenses (it becomes cost of goods when it sells).
+    expect(body.month).toMatchObject({ expensesCents: 6512, inventoryCents: 43500, byCategory: { fuel: 4012 } });
+    expect(body.expenses).toHaveLength(2);
+
+    const id = state.tables.biz_transactions[0].id as string;
+    const voided = await post({ action: "txn.void", view: "expenses", id, reason: "Personal trip" });
+    expect(voided.statusCode).toBe(200);
+    expect((voided.body as { expenses: unknown[] }).expenses).toHaveLength(1);
+  });
+
+  it("shows Buying Lead purchases read only, so they're never entered twice", async () => {
+    const recent = new Date(Date.now() - 3 * 86400000).toISOString();
+    state.tables.sell_submissions = [
+      { id: fakeId(), status: "completed", reference_number: "GG-1042", first_name: "Sam", last_name: "Lee", purchase_amount_cents: 30000, acquisition_cost_cents: 1500, closed_at: recent, updated_at: recent },
+      { id: fakeId(), status: "offer_made", purchase_amount_cents: 99999, closed_at: null, updated_at: recent },
+      { id: fakeId(), status: "completed", purchase_amount_cents: 5000, closed_at: "2020-01-01T00:00:00Z", updated_at: "2020-01-01T00:00:00Z" },
+    ];
+    const res = await call("GET", { query: { view: "expenses" } });
+    expect(res.statusCode).toBe(200);
+    expect(res.body.leadPurchases).toEqual([
+      expect.objectContaining({ label: "GG-1042 · Sam L.", purchaseCents: 30000, costsCents: 1500 }),
+    ]);
+    expect(res.body.accounts).toEqual([{ id: accountId, name: "Checking" }]);
   });
 });
 
@@ -264,6 +342,30 @@ describe("payday", () => {
     const review = res.body.review as { recommendedCents: number | null; blockers: string[] };
     expect(review.recommendedCents).toBeNull();
     expect(review.blockers[0]).toMatch(/no balance/);
+  });
+
+  it("records \"I paid myself\" in one step: earned pay first, the rest as extra", async () => {
+    const end = await periodEnd();
+    expect((await post({ action: "payday.record", periodEnd: end, amountCents: 25000, paidOn: "2999-01-01" })).statusCode).toBe(400);
+    const res = await post({ action: "payday.record", periodEnd: end, amountCents: 25000, paidOn: "2026-12-05", accountId });
+    expect(res.statusCode).toBe(200);
+    expect(state.tables.biz_paydays[0]).toMatchObject({ status: "paid", approved_hourly_cents: 20000, approved_discretionary_cents: 5000 });
+    expect(state.tables.biz_transactions.map((t) => [t.kind, t.draw_kind, t.amount_cents, t.occurred_on])).toEqual([
+      ["owner_draw", "hourly", 20000, "2026-12-05"],
+      ["owner_draw", "discretionary", 5000, "2026-12-05"],
+    ]);
+    expect((await post({ action: "payday.record", periodEnd: end, amountCents: 100, paidOn: "2026-12-05" })).statusCode).toBe(409);
+  });
+
+  it("asks before recording more than is safe", async () => {
+    cashBalance = 60000;
+    const end = await periodEnd();
+    const res = await post({ action: "payday.record", periodEnd: end, amountCents: 20000, paidOn: "2026-12-05" });
+    expect(res.statusCode).toBe(409);
+    expect(state.tables.biz_paydays).toHaveLength(0);
+    expect(state.tables.biz_transactions).toHaveLength(0);
+    expect((await post({ action: "payday.record", periodEnd: end, amountCents: 20000, paidOn: "2026-12-05", acknowledgeRisk: true })).statusCode).toBe(200);
+    expect(state.tables.biz_paydays[0].status).toBe("paid");
   });
 
   it("refuses a stale pay period", async () => {

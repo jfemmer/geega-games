@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // id, survive a reload, and are sent once the connection is back; a refusal
 // isn't retried forever; a timer started on another device shows up on the
 // next sync; and only real interaction (never an open tab) is reported as
-// activity, with the page's work category.
+// activity — only while a timer runs, with the page it happened on but never
+// a category (activity doesn't start or switch timers any more).
 
 const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock("../src/admin/repositories/apiClient", () => ({ adminFetch: fetchMock, notifyAdminDataChanged: () => undefined }));
@@ -29,7 +30,7 @@ function serverView(over: Record<string, unknown> = {}) {
     ...over,
   };
 }
-const SETTINGS = { inactivityMinutes: 5, autoTrack: true, pageCategories: {}, hourlyTargetCents: 2000 };
+const SETTINGS = { inactivityMinutes: 30, autoTrack: true, pageCategories: {}, hourlyTargetCents: 2000, maxOfflineHours: 6 };
 
 let online = true;
 let server = serverView();
@@ -121,11 +122,20 @@ describe("timer client", () => {
     timer.disable(true);
   });
 
-  it("reports real interaction with the page's category, and nothing for an idle open tab", async () => {
+  it("reports real interaction only while a timer runs, and nothing for an idle open tab", async () => {
     const timer = await load();
     timer.setPath("/admin_dashboard/scanning/abc");
     timer.enable();
     await vi.waitFor(() => expect(timer.getSnapshot().settings).not.toBeNull());
+
+    // No timer running: interaction isn't reported (and never starts one).
+    window.dispatchEvent(new Event("pointerdown"));
+    vi.advanceTimersByTime(65_000);
+    await Promise.resolve();
+    expect(posts().filter((p) => p.op === "heartbeat")).toHaveLength(0);
+
+    server = serverView({ state: "running", entry: { id: "pack", startedAt: "2026-06-12T15:00:00Z", categoryKey: "order_fulfillment", source: "auto", rateCents: 1500 } });
+    await timer.refresh();
 
     // An open tab with no interaction: no heartbeat, however long.
     vi.advanceTimersByTime(5 * 60_000);
@@ -138,7 +148,8 @@ describe("timer client", () => {
     vi.advanceTimersByTime(5_000);
     await vi.waitFor(() => expect(posts().filter((p) => p.op === "heartbeat")).toHaveLength(1));
     const beat = posts().find((p) => p.op === "heartbeat")!.args;
-    expect(beat).toMatchObject({ actions: 2, page: "scanning", categoryKey: "card_scanning", collectionId: null });
+    expect(beat).toMatchObject({ actions: 2, page: "scanning" });
+    expect(beat).not.toHaveProperty("categoryKey");
     expect(typeof beat.firstAt).toBe("string");
 
     // A hidden tab records nothing.

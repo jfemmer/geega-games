@@ -22,7 +22,8 @@ export const BIZ_ADMIN_BASE = "/admin_dashboard/business";
 export const BIZ_SUBSECTIONS = [
   { key: "overview", label: "Overview" },
   { key: "time", label: "Time" },
-  { key: "payday", label: "Payday" },
+  { key: "payday", label: "Pay" },
+  { key: "expenses", label: "Expenses" },
   { key: "money", label: "Money" },
   { key: "projects", label: "Projects" },
   { key: "settings", label: "Settings" },
@@ -53,9 +54,17 @@ export interface BizCategory {
   key: string;
   label: string;
   bucket: Bucket;
+  /** Unused since 20261210070000 (no idle rule for timers started by hand). */
   tracking: "dashboard" | "offline";
   sort: number;
   active: boolean;
+  /** This job's hourly rate; null = the default hourly rate. */
+  rateCents: number | null;
+}
+
+/** The hourly rate work in `categoryKey` earns now. */
+export function jobRateCents(categories: Pick<BizCategory, "key" | "rateCents">[] | null | undefined, categoryKey: string, defaultCents: number): number {
+  return categories?.find((c) => c.key === categoryKey)?.rateCents ?? defaultCents;
 }
 
 /** Money as cents → "$1,234.56"; negative as "−$12.00". */
@@ -291,7 +300,7 @@ export const DEFAULT_SETTINGS: BizSettings = {
   obligationsHorizonDays: 30,
   weeklyHouseholdGoalCents: 25000,
   monthlyHouseholdGoalCents: 108300,
-  inactivityMinutes: 5,
+  inactivityMinutes: 30,
   autoTrack: true,
   maxOfflineHours: 6,
   pageCategories: {},
@@ -335,8 +344,8 @@ const INT_RULES: IntRule[] = [
   ["obligationsHorizonDays", 7, 120, "Look ahead between 7 and 120 days for upcoming bills."],
   ["weeklyHouseholdGoalCents", 0, 10000000, "Weekly household goal is out of range."],
   ["monthlyHouseholdGoalCents", 0, 50000000, "Monthly household goal is out of range."],
-  ["inactivityMinutes", 1, 60, "Idle limit must be between 1 and 60 minutes."],
-  ["maxOfflineHours", 1, 16, "Longest offline session must be between 1 and 16 hours."],
+  ["inactivityMinutes", 1, 60, "Stop the packing timer after 1 to 60 quiet minutes."],
+  ["maxOfflineHours", 1, 16, "The longest timer session must be between 1 and 16 hours."],
   ["allocRevenuePct", 0, 100, "Allocation targets must be 0–100%."],
   ["allocDevelopmentPct", 0, 100, "Allocation targets must be 0–100%."],
   ["allocAdminPct", 0, 100, "Allocation targets must be 0–100%."],
@@ -356,7 +365,7 @@ export function validateSettings(raw: unknown): { ok: true; settings: BizSetting
     if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) return { ok: false, error };
     (out as Record<string, unknown>)[key] = v;
   }
-  if (typeof r.autoTrack !== "boolean") return { ok: false, error: "Say whether dashboard work is tracked automatically." };
+  if (typeof r.autoTrack !== "boolean") return { ok: false, error: "Say whether packing is tracked automatically." };
   out.autoTrack = r.autoTrack;
   if (out.allocRevenuePct + out.allocDevelopmentPct + out.allocAdminPct !== 100) {
     return { ok: false, error: "Time allocation targets must add up to 100%." };
@@ -416,6 +425,7 @@ const BUSINESS_PAGE_CATEGORIES: Record<string, string> = {
   overview: "performance_review",
   time: "business_management",
   payday: "financial_planning",
+  expenses: "bookkeeping",
   money: "bookkeeping",
   projects: "business_management",
   settings: "business_management",
@@ -1322,7 +1332,8 @@ export const EXPENSE_CATEGORIES = [
   ["postage", "Postage"],
   ["software", "Software and subscriptions"],
   ["advertising", "Advertising"],
-  ["travel", "Travel and fuel"],
+  ["fuel", "Gas"],
+  ["travel", "Travel (lodging, airfare, parking)"],
   ["equipment", "Equipment"],
   ["fees", "Bank and platform fees"],
   ["printing_materials", "3D printing materials"],
@@ -1370,7 +1381,7 @@ const BUILT_IN: { re: RegExp; out: (amount: number) => Suggestion | null }[] = [
   { re: /\b(uline|bcw|ultra ?pro|dragon ?shield|top ?loader)/i, out: (a) => (a < 0 ? { kind: "expense", expenseCategory: "shipping_supplies", reason: "Card / shipping supplies" } : null) },
   { re: /\b(adobe|github|vercel|supabase|anthropic|claude\.ai|openai|google \*?workspace|resend|canva|notion|figma)\b/i, out: (a) => (a < 0 ? { kind: "expense", expenseCategory: "software", reason: "Software subscription" } : null) },
   { re: /\b(facebk|facebook ads|meta ads|google ads|reddit ads)\b/i, out: (a) => (a < 0 ? { kind: "expense", expenseCategory: "advertising", reason: "Advertising" } : null) },
-  { re: /\b(shell|exxon|mobil|chevron|casey'?s|quiktrip|qt \d|bp#?|phillips 66|conoco|valero|speedway|kwik ?trip)\b/i, out: (a) => (a < 0 ? { kind: "expense", expenseCategory: "travel", reason: "Fuel (business travel?)" } : null) },
+  { re: /\b(shell|exxon|mobil|chevron|casey'?s|quiktrip|qt \d|bp#?|phillips 66|conoco|valero|speedway|kwik ?trip)\b/i, out: (a) => (a < 0 ? { kind: "expense", expenseCategory: "fuel", reason: "Gas (for a business trip?)" } : null) },
   { re: /\b(bambu|polymaker|hatchbox|creality|elegoo|filament)\b/i, out: (a) => (a < 0 ? { kind: "expense", expenseCategory: "printing_materials", reason: "3D printing materials" } : null) },
   { re: /\b(irs|eftps|usataxpymt)\b/i, out: (a) => (a < 0 ? { kind: "income_tax_payment", reason: "Federal tax payment" } : null) },
   { re: /\b(dept\.? of revenue|department of revenue|sales tax)\b/i, out: (a) => (a < 0 ? { kind: "sales_tax_remittance", reason: "Sales tax payment" } : null) },
@@ -1417,8 +1428,11 @@ export interface TimerEntry {
   collectionId: string | null;
   projectId: string | null;
   note: string | null;
+  /** auto = the packing timer (started by Start packing on an order). */
   source: "timer" | "auto" | "manual" | "suggested";
   rateCents: number;
+  /** Orders still being packed in this packing session. */
+  packingOrders?: number;
 }
 
 export interface TimerView {
@@ -1427,7 +1441,9 @@ export interface TimerView {
   pausedContext: { category_key: string; collection_id: string | null; project_id: string | null; note: string | null } | null;
   pausedAt: string | null;
   lastActivityAt: string | null;
-  notice: "stale_timer" | "long_session" | null;
+  /** Last activity on Orders (keeps a packing timer going). */
+  packingActivityAt?: string | null;
+  notice: "stale_timer" | "long_session" | "packing_idle" | null;
   serverNow: string;
   pendingCount: number;
   todaySeconds: number;
@@ -1440,14 +1456,6 @@ export type TimerAction = "state" | "start" | "switch" | "retag" | "pause" | "re
 export function runningSeconds(view: TimerView, now: number, clockOffsetMs: number): number {
   if (view.state !== "running" || !view.entry) return 0;
   return Math.max(0, (now + clockOffsetMs - new Date(view.entry.startedAt).getTime()) / 1000);
-}
-
-/** Minutes the dashboard has been quiet while a timer runs (for the "still working?" prompt). */
-export function idleMinutes(view: TimerView, now: number, clockOffsetMs: number, lastLocalActivity: number | null): number {
-  if (view.state !== "running" || !view.entry) return 0;
-  const server = view.lastActivityAt ? new Date(view.lastActivityAt).getTime() : new Date(view.entry.startedAt).getTime();
-  const last = Math.max(server, lastLocalActivity != null ? lastLocalActivity + clockOffsetMs : 0);
-  return Math.max(0, (now + clockOffsetMs - last) / 60000);
 }
 
 /** Built-in one-tap shortcuts for work done away from the dashboard. */
