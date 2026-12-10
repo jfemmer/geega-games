@@ -9,7 +9,7 @@ import { PGlite } from "@electric-sql/pglite";
 // results decided by the database, simulated trades and their money, the
 // outcome view, accuracy and portfolio reads, and service-role-only access.
 
-const MIGRATION = ["20261209210000_market_intelligence.sql", "20261210180000_market_intel_results_sort.sql"]
+const MIGRATION = ["20261209210000_market_intelligence.sql", "20261210180000_market_intel_results_sort.sql", "20261210200000_market_intel_review.sql"]
   .map((f) => readFileSync(new URL(`../supabase/migrations/${f}`, import.meta.url), "utf8"))
   .join("\n");
 
@@ -113,6 +113,17 @@ describe("settings", () => {
     expect(s.min_price_cents).toBe(500);
     expect(await errorOf(`select public.mi_save_settings('{"settings":{"predictions_per_day":500}}'::jsonb)`)).toMatch(/check/);
     await rpc("mi_save_settings", { settings: { target_rise_pct: 20, use_tcgcsv: false } });
+  });
+
+  it("keeps adopted model weights apart from the form's settings", async () => {
+    expect((await rpc("mi_get_settings")).model_weights).toBeNull();
+    const weights = { tuning: { weights: { persistence: 25, breadth: 20, finish: 10, acceleration: 15, steadiness: 15, early: 15, manyDownDays: 10, longFall: 5 }, skipInSpike: true }, variant: "skip_spikes" };
+    expect((await rpc("mi_save_settings", { model_weights: weights })).model_weights).toMatchObject({ variant: "skip_spikes" });
+    // Saving the form (no model_weights key) leaves them alone.
+    expect((await rpc("mi_save_settings", { settings: { min_margin_pct: 16 } })).model_weights).toMatchObject({ variant: "skip_spikes" });
+    expect((await rpc("mi_save_settings", { model_weights: null, settings: { min_margin_pct: 15 } })).model_weights).toBeNull();
+    expect(await errorOf(`update public.mi_settings set model_weights = '[1]'::jsonb`)).toMatch(/check/);
+    expect(await errorOf(`update public.mi_settings set model_weights = '{"tuning": {}}'::jsonb`)).toMatch(/check/);
   });
 });
 

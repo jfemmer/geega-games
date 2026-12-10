@@ -50,11 +50,16 @@ export function CardCell({
     <div className="gg-cardcell gg-mi-card">
       <img className="gg-cardcell__img gg-mi-card__img" src={scryfallImageUrl(scryfallId)} alt="" width={34} height={47} loading="lazy" />
       <div className="gg-cardcell__text">
-        <a className="gg-cardcell__name" href={scryfallCardUrl(setCode, collectorNumber)} target="_blank" rel="noopener noreferrer" title="Open on Scryfall">
-          {name}
-        </a>
+        {collectorNumber ? (
+          <a className="gg-cardcell__name" href={scryfallCardUrl(setCode, collectorNumber)} target="_blank" rel="noopener noreferrer" title="Open on Scryfall">
+            {name}
+          </a>
+        ) : (
+          <span className="gg-cardcell__name">{name}</span>
+        )}
         <span className="gg-cardcell__set">
-          {setName ?? setCode} · #{collectorNumber}
+          {setName ?? setCode}
+          {collectorNumber ? ` · #${collectorNumber}` : ""}
           {finish !== "nonfoil" && <Badge tone="gold">{FINISH_SHORT[finish]}</Badge>}
         </span>
         {children}

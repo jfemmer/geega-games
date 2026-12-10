@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { adminFetch } from "../../repositories/apiClient";
+import type { ReviewReport } from "../../utils/marketIntelReview";
 import type {
+  AdoptedTuning,
   MiAccuracy,
   MiCardTrend,
   MiOpportunity,
@@ -96,6 +98,16 @@ export interface RunResponse extends SettingsData {
   outcome: { status: string; message: string };
 }
 
+export interface ReviewData {
+  /** The review shown (null before the first one). */
+  date: string | null;
+  latest: string | null;
+  /** Reviews on hand, newest first. */
+  dates: string[];
+  report: ReviewReport | null;
+  adopted: AdoptedTuning | null;
+}
+
 export function miUrl(view: string, params: Record<string, string | number | undefined | null> = {}): string {
   const q = new URLSearchParams({ view });
   for (const [k, v] of Object.entries(params)) if (v != null && v !== "") q.set(k, String(v));
@@ -112,6 +124,16 @@ export function saveSettings(settings: MiSettings): Promise<SettingsData> {
 
 export function runNow(): Promise<RunResponse> {
   return adminFetch<RunResponse>(MI_ENDPOINT, { method: "POST", body: { action: "run" } });
+}
+
+/** Starts using the latest Daily Review's proven suggestion from the next run. */
+export function adoptSuggestion(variant: string, date: string): Promise<RunResponse> {
+  return adminFetch<RunResponse>(MI_ENDPOINT, { method: "POST", body: { action: "adopt", variant, date } });
+}
+
+/** Back to the original weights from the next run. */
+export function resetModel(): Promise<RunResponse> {
+  return adminFetch<RunResponse>(MI_ENDPOINT, { method: "POST", body: { action: "reset_model" } });
 }
 
 /**

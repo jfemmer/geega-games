@@ -6375,6 +6375,51 @@ html.gg-tv { font-size: clamp(16px, 1.05vw, 26px); }
 .gg-mi-cptable__pending td, .gg-mi-cptable__pending .gg-mi-cptable__h { color: var(--gg-text-faint); }
 .gg-mi-phone-progress .gg-mi-progress { min-width: 0; }
 
+/* Daily Review. */
+.gg-mi-review { display: flex; flex-direction: column; gap: 16px; }
+.gg-mi-lessons { margin: 0; padding-left: 20px; display: grid; gap: 8px; line-height: 1.5; }
+.gg-mi-lessons li::marker { color: var(--gg-brand); }
+.gg-mi-suggest { border-color: rgba(47, 143, 91, 0.45); background: linear-gradient(0deg, rgba(47, 143, 91, 0.05), rgba(47, 143, 91, 0.05)), var(--gg-surface); }
+.gg-mi-suggest p { margin: 0 0 10px; line-height: 1.5; }
+.gg-mi-suggest__title { font-size: 1.05rem; font-weight: 700; }
+.gg-mi-signals { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.gg-mi-signal-list { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 8px; line-height: 1.5; font-size: 0.9rem; }
+.gg-mi-signal-list .gg-badge { margin-left: 4px; vertical-align: 1px; }
+.gg-mi-allsignals { margin-top: 14px; }
+.gg-mi-allsignals .gg-mi-tablewrap { padding: 0 14px 12px; }
+.gg-mi-explain__body { padding: 0 14px 12px; }
+.gg-mi-row-strong th, .gg-mi-row-strong td { font-weight: 700; }
+.gg-mi-bands td:last-child { width: 40%; }
+.gg-mi-bar { display: block; height: 8px; border-radius: 999px; background: var(--gg-surface-3); overflow: hidden; min-width: 60px; }
+.gg-mi-bar > span { display: block; height: 100%; border-radius: 999px; background: var(--gg-brand); }
+.gg-mi-variants th[scope="row"] { white-space: normal; min-width: 220px; }
+.gg-mi-variants th[scope="row"] .gg-muted { display: block; font-weight: 400; font-size: 0.8rem; line-height: 1.35; margin-top: 2px; }
+.gg-mi-variant__label { display: block; }
+.gg-mi-notes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.gg-mi-notes > li { padding: 10px 12px; border: 1px solid var(--gg-line); border-radius: var(--gg-radius-sm); background: var(--gg-surface-2); }
+.gg-mi-notes .gg-cardcell__text { gap: 3px; font-size: 0.86rem; }
+.gg-mi-reasons { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.gg-mi-reasons li { font-size: 0.74rem; padding: 1px 7px; border-radius: 999px; background: var(--gg-brand-tint); color: var(--gg-text-soft); }
+
+@media (max-width: 860px) {
+  .gg-mi-signals { grid-template-columns: 1fr; }
+  .gg-mi-notes { grid-template-columns: 1fr; }
+}
+/* Phones and small tablets: the review's small tables fit the screen (labels wrap)
+ * instead of scrolling sideways; only the full signal table still scrolls. */
+@media (max-width: 760px) {
+  .gg-mi .gg-mi-review .gg-mi-mini { min-width: 0; }
+  .gg-mi-review .gg-mi-mini th, .gg-mi-review .gg-mi-mini td { word-break: normal; overflow-wrap: normal; }
+  .gg-mi-review .gg-mi-mini td { white-space: nowrap; }
+  .gg-mi-review .gg-mi-mini th[scope="row"] { white-space: normal; min-width: 9rem; }
+  .gg-mi-review .gg-mi-variants th[scope="row"] { min-width: 10rem; }
+  .gg-mi-review .gg-mi-variants .gg-badge { white-space: normal; text-align: left; }
+  .gg-mi-review .gg-mi-variants th[scope="row"] .gg-muted { display: none; }
+  .gg-mi-review .gg-mi-variants td:last-child { white-space: normal; }
+  .gg-mi .gg-mi-review .gg-mi-allsignals .gg-mi-mini { min-width: 520px; }
+  .gg-mi-bands td:last-child { width: 30%; }
+}
+
 @media (max-width: 760px) {
   /* The detail drawer is outside .gg-mi: undo the dashboard's 640px table minimum here too. */
   .gg-table.gg-mi-cptable { min-width: 0; }

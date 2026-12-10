@@ -11,6 +11,7 @@ const REASONS: Record<MiWatchItem["reason"], string> = {
   cooldown: "Predicted in the last 14 days",
   daily_cap: "Past today's prediction limit",
   diversity: "Two printings already picked",
+  already_spiking: "Already spiking (your model skips these)",
 };
 
 export function MiTrends() {

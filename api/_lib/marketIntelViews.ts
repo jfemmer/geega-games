@@ -1,5 +1,6 @@
 import { marketFinishOf } from "./priceWatchCompare.js";
 import { REPORT_FOLDER, readReport, type MiBlob, type MiDb } from "./marketIntel.js";
+import { readReview, reviewDates } from "./marketIntelReview.js";
 import {
   MI_HORIZONS,
   compareRates,
@@ -569,6 +570,20 @@ export async function settingsView(ctx: MiCtx) {
     runs,
     versions: toAccuracy(accuracyRaw).versions,
     sources: report?.sources ?? null,
+  };
+}
+
+/** The Daily Review: the chosen day's report (default the latest), the days on hand, and the weights in use. */
+export async function reviewView(ctx: MiCtx, q: Record<string, unknown>) {
+  const [dates, settings] = await Promise.all([reviewDates(ctx.blob), settingsOf(ctx)]);
+  const latest = dates.at(-1) ?? null;
+  const date = typeof q.date === "string" && ISO_DAY.test(q.date) && dates.includes(q.date) ? q.date : latest;
+  return {
+    date,
+    latest,
+    dates: dates.slice(-60).reverse(),
+    report: date ? await readReview(ctx.blob, date) : null,
+    adopted: settings.modelTuning,
   };
 }
 

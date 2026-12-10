@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ToastProvider } from "../src/admin/components/ui/ToastProvider";
-import { DEFAULT_MI_SETTINGS, type MiPrediction, type MiRun } from "../src/admin/utils/marketIntel";
+import { DEFAULT_MI_SETTINGS, DEFAULT_TUNING, type MiPrediction, type MiRun } from "../src/admin/utils/marketIntel";
+import { variantById, type ReviewReport } from "../src/admin/utils/marketIntelReview";
 
 // The owner-only Market Intelligence pages: hidden from staff (page and
 // sidebar), every subsection renders its data, Run now, the prediction record
@@ -133,6 +134,68 @@ const OWNED = {
   maxBuyCents: 3700,
 };
 const SETTINGS_VIEW = { settings: DEFAULT_MI_SETTINGS, updatedAt: null, runs: [RUN], versions: ACCURACY.versions, sources: { cardkingdom: "ok: 2 of 2 found", tcgcsv: "off", checkedAt: null } };
+let settingsData: typeof SETTINGS_VIEW = SETTINGS_VIEW;
+
+const BREADTH_UP = variantById("breadth_up")!.apply(DEFAULT_TUNING);
+const REVIEW_REPORT: ReviewReport = {
+  v: 1,
+  date: "2026-12-20",
+  generatedAt: "2026-12-20T15:41:00.000Z",
+  targetPct: 20,
+  perDay: 20,
+  horizon: 14,
+  days: 12,
+  cards: 20_400,
+  coverage: [
+    { horizon: 7, days: 19, cards: 32_000, first: "2026-12-01", last: "2026-12-13" },
+    { horizon: 14, days: 12, cards: 20_400, first: "2026-12-01", last: "2026-12-06" },
+    { horizon: 30, days: 0, cards: 0, first: null, last: null },
+  ],
+  upcoming: ["30-day results start Dec 31."],
+  groups: [
+    { id: "all", label: "Every card at the minimum price or more", n: 348_000, hits: 6960, avgBestPct: null },
+    { id: "rising", label: "Every rising card (what the model chooses from)", n: 20_400, hits: 1020, avgBestPct: 4 },
+    { id: "momentum", label: "The day's 20 biggest 7-day risers", n: 240, hits: 12, avgBestPct: 3.3 },
+    { id: "model", label: "The model's top 20 picks a day", n: 240, hits: 12, avgBestPct: 5 },
+  ],
+  signals: [
+    { signal: "breadth", signalLabel: "Other printings rising", bucket: "3", bucketLabel: "3 or more", n: 360, hits: 60, rate: 0.1667, lift: 3.33, evidence: "strong", sentence: "Cards with 3 or more other printings rising reached +20% 3.3× as often as the average rising card (16.7% vs 5.0%, 360 cards)." },
+    { signal: "breadth", signalLabel: "Other printings rising", bucket: "0", bucketLabel: "None", n: 1080, hits: 24, rate: 0.0222, lift: 0.44, evidence: "strong", sentence: "Cards with no other printings rising reached +20% less often than the average rising card (2.2% vs 5.0%, 1,080 cards)." },
+    { signal: "rarity", signalLabel: "Rarity", bucket: "mythic", bucketLabel: "Mythic", n: 300, hits: 12, rate: 0.04, lift: 0.8, evidence: "early", sentence: "Mythic rares reached +20% less often than the average rising card (4.0% vs 5.0%, 300 cards)." },
+  ],
+  calibration: [
+    { band: "85+", label: "85 and up", n: 480, hits: 72, rate: 0.15 },
+    { band: "lt45", label: "Under 45", n: 7200, hits: 216, rate: 0.03 },
+  ],
+  variants: [
+    { id: "breadth_up", label: "More weight on other printings rising", description: "Doubles the points for other printings of the card rising too, then rescales the score to 100.", picks: 240, hits: 48, rate: 0.2, diffPts: 15, pValue: 0.001, olderBetter: true, newerBetter: true, status: "proven" },
+    { id: "finish_up", label: "More weight on the other finish rising", description: "Doubles…", picks: 100, hits: 6, rate: 0.06, diffPts: 1, pValue: 0.3, olderBetter: true, newerBetter: false, status: "testing" },
+    { id: "persistence_off", label: "Ignore how many days it rose", description: "Drops…", picks: 240, hits: 0, rate: 0, diffPts: -5, pValue: 0.99, olderBetter: false, newerBetter: false, status: "worse" },
+  ],
+  suggestion: {
+    variant: "breadth_up",
+    label: "More weight on other printings rising",
+    description: "Doubles the points for other printings of the card rising too, then rescales the score to 100.",
+    horizon: 14,
+    days: 12,
+    picks: 240,
+    hits: 48,
+    currentPicks: 240,
+    currentHits: 12,
+    pValue: 0.001,
+    tuning: BREADTH_UP,
+  },
+  current: { label: "Original model (heuristic-v1)", variant: null, adoptedAt: null, comparingSince: "2026-12-01" },
+  winners: [{ id: 7, scryfallId: pred(1).scryfallId, finish: "nonfoil", cardName: "Ragavan, Nimble Pilferer", setCode: "MH2", collectorNumber: "1", priceDate: "2026-12-09", entryCents: 5000, bestPct: 22, outcome: "hit", score: 81.5, reasons: ["2 other printings rising", "up 6 of the last 7 days"] }],
+  misses: [{ scryfallId: pred(2).scryfallId, finish: "foil", cardName: "The One Ring", setCode: "LTR", collectorNumber: "246", date: "2026-12-05", horizon: 14, entryCents: 4000, bestPct: 64, score: 41, rank: 210, reasons: ["3 other printings rising"] }],
+  trend: [
+    { weekOf: "2026-11-30", picks: 120, hits: 6 },
+    { weekOf: "2026-12-07", picks: 120, hits: 6 },
+  ],
+  lessons: ["Over 12 days of 14-day results, the model's top 20 a day reached +20% 5.0% of the time, vs 5.0% for every rising card and 5.0% for the biggest 7-day risers.", "Suggested change: more weight on other printings rising."],
+};
+const REVIEW_VIEW = { date: "2026-12-20", latest: "2026-12-20", dates: ["2026-12-20", "2026-12-19"], report: REVIEW_REPORT, adopted: null };
+let reviewData: unknown = REVIEW_VIEW;
 
 function respond(url: string, init?: { method: string; body?: unknown }) {
   if (init?.method === "POST") return Promise.resolve({ ...SETTINGS_VIEW, outcome: { status: "completed", message: "Done. 2 predictions recorded, 0 checkpoints checked." } });
@@ -192,7 +255,9 @@ function respond(url: string, init?: { method: string; body?: unknown }) {
     case "accuracy":
       return Promise.resolve(ACCURACY);
     case "settings":
-      return Promise.resolve(SETTINGS_VIEW);
+      return Promise.resolve(settingsData);
+    case "review":
+      return Promise.resolve(reviewData);
     case "prediction":
       return Promise.resolve({
         prediction: pred(1),
@@ -215,6 +280,8 @@ const show = (path: string, onNavigate = vi.fn()) =>
 
 beforeEach(() => {
   auth.role = "admin";
+  settingsData = SETTINGS_VIEW;
+  reviewData = REVIEW_VIEW;
   api.adminFetch.mockReset();
   api.adminFetch.mockImplementation(respond);
 });
@@ -228,7 +295,7 @@ describe("owner only", () => {
     expect(api.adminFetch).not.toHaveBeenCalled();
   });
 
-  it("puts the section and its 8 subsections in the owner's sidebar only", async () => {
+  it("puts the section and its 9 subsections in the owner's sidebar only", async () => {
     expect(navItemsFor("staff").some((i) => i.key === "market-intel")).toBe(false);
     const item = navItemsFor("admin").find((i) => i.key === "market-intel")!;
     expect(item.children?.map((c) => c.label)).toEqual([
@@ -239,6 +306,7 @@ describe("owner only", () => {
       "Inventory Opportunities",
       "Simulated Portfolio",
       "Prediction Accuracy",
+      "Daily Review",
       "Settings",
     ]);
     const onNavigate = vi.fn();
@@ -407,5 +475,95 @@ describe("settings", () => {
     await user.click(screen.getByRole("button", { name: "Save settings" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/Predictions per day must be/);
     expect(api.adminFetch.mock.calls.filter(([, init]) => init?.method === "PUT").length).toBe(puts);
+  });
+});
+
+describe("daily review", () => {
+  it("shows the lessons, how the model compares, what worked, the tests, and the winners", async () => {
+    show("/admin_dashboard/market-intel/review");
+    expect(await screen.findByText("Daily review · Dec 20")).toBeInTheDocument();
+    expect(screen.getByText(/^Over 12 days of 14-day results, the model's top 20/)).toBeInTheDocument();
+    expect(screen.getByText(/Learning from 20,400 scored cards over 12 days of 14-day results/)).toBeInTheDocument();
+    expect(screen.getByText("Is the model better than chance? (14-day results)")).toBeInTheDocument();
+    expect(screen.getByRole("rowheader", { name: "The model's top 20 picks a day" })).toBeInTheDocument();
+    // Strong and some evidence only, split into worked / didn't.
+    const worked = screen.getByRole("heading", { name: "Worked" }).parentElement!;
+    expect(within(worked).getByText(/^Cards with 3 or more other printings rising reached \+20% 3\.3×/)).toBeInTheDocument();
+    const didnt = screen.getByRole("heading", { name: "Didn’t work" }).parentElement!;
+    expect(within(didnt).getByText(/^Cards with no other printings rising/)).toBeInTheDocument();
+    expect(within(didnt).queryByText(/^Mythic rares/)).toBeNull(); // too early to tell
+    const tests = screen.getByRole("table", { name: "Alternative settings compared with the current model" });
+    expect(within(tests).getByText("Proven better")).toBeInTheDocument();
+    expect(within(tests).getByText("Testing (100 of 200)")).toBeInTheDocument();
+    expect(within(tests).getByText("Worse")).toBeInTheDocument();
+    expect(within(tests).getByText("+15.0 pts")).toBeInTheDocument();
+    expect(screen.getByText("Winners the model passed over")).toBeInTheDocument();
+    expect(screen.getByText(/ranked #210 that day/)).toBeInTheDocument();
+    expect(screen.getByText("The model's recent winners")).toBeInTheDocument();
+    expect(screen.getByText("Ragavan, Nimble Pilferer")).toBeInTheDocument();
+    expect(screen.getByText("Is it improving?")).toBeInTheDocument();
+  });
+
+  it("adopts the suggestion only after asking", async () => {
+    const user = userEvent.setup();
+    show("/admin_dashboard/market-intel/review");
+    const card = (await screen.findByText("Suggested change")).closest("section")!;
+    expect(within(card).getByText(/reached \+20%/)).toHaveTextContent("20.0% of the time (48 of 240), vs 5.0% for the current model (12 of 240)");
+    await user.click(within(card).getByRole("button", { name: "Start using it" }));
+    const dialog = await screen.findByRole("dialog", { name: "Change the model?" });
+    expect(api.adminFetch).not.toHaveBeenCalledWith("/api/admin/market-intel", expect.objectContaining({ method: "POST" }));
+    await user.click(within(dialog).getByRole("button", { name: "Start using it" }));
+    await waitFor(() =>
+      expect(api.adminFetch).toHaveBeenCalledWith("/api/admin/market-intel", { method: "POST", body: { action: "adopt", variant: "breadth_up", date: "2026-12-20" } }),
+    );
+  });
+
+  it("won't act on an older review, and says when there's no review yet", async () => {
+    reviewData = { ...REVIEW_VIEW, date: "2026-12-19", report: { ...REVIEW_REPORT, date: "2026-12-19" } };
+    show("/admin_dashboard/market-intel/review");
+    expect(await screen.findByText("Daily review · Dec 19")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start using it" })).toBeNull();
+    expect(screen.getByText(/Open the latest review to start using a suggestion/)).toBeInTheDocument();
+    cleanup();
+    reviewData = { date: null, latest: null, dates: [], report: null, adopted: null };
+    show("/admin_dashboard/market-intel/review");
+    expect(await screen.findByText("No review yet")).toBeInTheDocument();
+  });
+
+  it("before results: says when they start and still shows the model's winners", async () => {
+    reviewData = { ...REVIEW_VIEW, report: { ...REVIEW_REPORT, horizon: null, groups: [], signals: [], variants: [], suggestion: null, misses: [], trend: [], lessons: ["The first results arrive Dec 15."] } };
+    show("/admin_dashboard/market-intel/review");
+    expect(await screen.findByText("The first results arrive Dec 15.")).toBeInTheDocument();
+    expect(screen.queryByText(/Is the model better than chance/)).toBeNull();
+    expect(screen.getByText("Ragavan, Nimble Pilferer")).toBeInTheDocument();
+  });
+
+  it("settings: shows adopted weights in words and can go back to the original", async () => {
+    const user = userEvent.setup();
+    settingsData = {
+      ...SETTINGS_VIEW,
+      settings: {
+        ...DEFAULT_MI_SETTINGS,
+        modelTuning: {
+          tuning: BREADTH_UP,
+          variant: "breadth_up",
+          label: "More weight on other printings rising",
+          adoptedAt: "2026-12-20T16:00:00.000Z",
+          reviewDate: "2026-12-20",
+          evidence: { horizon: 14, days: 12, picks: 240, hits: 48, currentPicks: 240, currentHits: 12, pValue: 0.001 },
+        },
+      },
+    } as typeof SETTINGS_VIEW;
+    show("/admin_dashboard/market-intel/settings");
+    const card = (await screen.findByText("Model weights")).closest("section")!;
+    expect(within(card).getByText("More weight on other printings rising")).toBeInTheDocument();
+    expect(within(card).getByText("Other printings rising: 33 points (was 20)")).toBeInTheDocument();
+    await user.click(within(card).getByRole("button", { name: "Go back to the original weights" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Go back" }));
+    await waitFor(() => expect(api.adminFetch).toHaveBeenCalledWith("/api/admin/market-intel", { method: "POST", body: { action: "reset_model" } }));
+    cleanup();
+    settingsData = SETTINGS_VIEW;
+    show("/admin_dashboard/market-intel/settings");
+    expect(await screen.findByText(/^Original weights \(heuristic-v1\)/)).toBeInTheDocument();
   });
 });

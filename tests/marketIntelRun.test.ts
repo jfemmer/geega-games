@@ -5,7 +5,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { HISTORY_PATH, readReport, runMarketIntel, type MiBlob, type MiDb } from "../api/_lib/marketIntel";
 import { decodeHistory } from "../api/_lib/marketIntelHistory";
 import { SnapshotBuilder, type Prices } from "../api/_lib/priceWatchCompare";
-import { accuracyView, inventoryView, overviewView, portfolioView, predictionsView, resultsView, settingsView, trendsView } from "../api/_lib/marketIntelViews";
+import { accuracyView, inventoryView, overviewView, portfolioView, predictionsView, resultsView, reviewView, settingsView, trendsView } from "../api/_lib/marketIntelViews";
 import { addDaysIso } from "../src/admin/utils/marketIntel";
 
 // The daily Market Intelligence job end to end, day after day, against the
@@ -16,7 +16,7 @@ import { addDaysIso } from "../src/admin/utils/marketIntel";
 // a failed purchase-price lookup is retried alone, and the admin views read
 // it all back.
 
-const MIGRATION = ["20261209210000_market_intelligence.sql", "20261210180000_market_intel_results_sort.sql"]
+const MIGRATION = ["20261209210000_market_intelligence.sql", "20261210180000_market_intel_results_sort.sql", "20261210200000_market_intel_review.sql"]
   .map((f) => readFileSync(new URL(`../supabase/migrations/${f}`, import.meta.url), "utf8"))
   .join("\n");
 const STANDINS = `
@@ -301,6 +301,54 @@ describe("the days after", () => {
     expect((await q("select count(*)::int n from public.mi_predictions where price_date = $1", [day(10)]))[0].n).toBe(before);
     expect((await q("select sourcing_status, sourcing_note from public.mi_runs where price_date = $1", [day(10)]))[0]).toEqual({ sourcing_status: "completed", sourcing_note: null });
     expect((await readReport(blob, day(10)))!.sources.cardkingdom).toMatch(/^ok/);
+  });
+});
+
+describe("the daily review", () => {
+  it("saved each day's scored cards, scoring the history's earlier days too", () => {
+    const snaps = [...files.keys()].filter((k) => k.startsWith("market-intel/review/candidates/")).sort();
+    // day -1 is the first day with a week of history before it: scored again from the history on day 0.
+    expect(snaps[0]).toBe(`market-intel/review/candidates/${day(-1)}.json.gz`);
+    expect(snaps.at(-1)).toBe(`market-intel/review/candidates/${day(10)}.json.gz`);
+    expect(snaps).toHaveLength(12);
+  });
+
+  it("graded each day once its 7 days had passed, once", async () => {
+    const stats = JSON.parse(gunzipSync(files.get("market-intel/review/stats-v1.json.gz")!).toString());
+    const seven = stats.days.filter((r: Row) => r.h === 7).map((r: Row) => r.d).sort();
+    expect(seven).toEqual([day(-1), day(0), day(1), day(2), day(3)]);
+    expect(stats.days.filter((r: Row) => r.h !== 7)).toEqual([]);
+    for (const r of stats.days) {
+      expect(r.rising[0]).toBeGreaterThan(0);
+      expect(r.v.current[0]).toBeGreaterThan(0);
+      expect(r.v.momentum[0]).toBeGreaterThan(0);
+    }
+    // Rising Star climbs 3% a day: the day-0 grade counts its printings as hits.
+    const d0 = stats.days.find((r: Row) => r.d === day(0) && r.h === 7);
+    expect(d0.rising[1]).toBeGreaterThan(0);
+    const runs = await q("select price_date::text d, stats -> 'review' as review from public.mi_runs order by price_date");
+    expect(runs[0].review).toMatchObject({ status: "completed", backfilled: 1, processed: 0 });
+    expect(runs.find((r) => r.d === day(6))!.review).toMatchObject({ status: "completed", processed: 1 }); // day -1's 7 days
+    expect(runs.find((r) => r.d === day(7))!.review).toMatchObject({ status: "completed", processed: 1 }); // day 0's
+    expect(runs.every((r) => r.review.status === "completed")).toBe(true);
+  });
+
+  it("writes the day's review and serves it", async () => {
+    const v = await reviewView({ db, blob }, {});
+    expect(v.date).toBe(day(10));
+    expect(v.dates[0]).toBe(day(10));
+    const r = v.report!;
+    expect(r).toMatchObject({ date: day(10), horizon: 7, days: 5, perDay: 3, targetPct: 20 });
+    expect(r.groups.map((g) => g.id)).toEqual(["all", "rising", "momentum", "model"]);
+    expect(r.groups.find((g) => g.id === "model")!.n).toBeGreaterThan(0);
+    expect(r.variants.length).toBeGreaterThan(5);
+    expect(r.variants.every((x) => x.status === "testing")).toBe(true); // far fewer than 200 picks
+    expect(r.suggestion).toBeNull();
+    expect(r.upcoming).toEqual(["14-day results start Dec 23.", "30-day results start Jan 8."]);
+    expect(r.winners.some((w) => w.cardName === "Rising Star" || w.cardName === "Big Riser")).toBe(true);
+    expect(r.lessons[0]).toMatch(/^Over 5 days of 7-day results, the model's top 3 a day reached \+20%/);
+    // An older review stays readable.
+    expect((await reviewView({ db, blob }, { date: day(5) })).report!.date).toBe(day(5));
   });
 });
 

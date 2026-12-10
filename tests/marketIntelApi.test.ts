@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
 import { PGlite } from "@electric-sql/pglite";
 import { createFakeState, createFakeSupabase, fakeResponse, type FakeState } from "./helpers/fakeSupabase";
 import type { MiBlob, MiDb } from "../api/_lib/marketIntel";
@@ -13,7 +14,7 @@ import type { MiBlob, MiDb } from "../api/_lib/marketIntel";
 let state: FakeState = createFakeState();
 vi.mock("../api/_lib/supabaseAdmin.js", () => ({ getSupabaseAdmin: () => createFakeSupabase(state) }));
 
-const MIGRATION = ["20261209210000_market_intelligence.sql", "20261210180000_market_intel_results_sort.sql"]
+const MIGRATION = ["20261209210000_market_intelligence.sql", "20261210180000_market_intel_results_sort.sql", "20261210200000_market_intel_review.sql"]
   .map((f) => readFileSync(new URL(`../supabase/migrations/${f}`, import.meta.url), "utf8"))
   .join("\n");
 let pg: PGlite;
@@ -22,7 +23,13 @@ const db: MiDb = {
     return (await pg.query<{ r: T }>(`select public.${fn}($1::jsonb) as r`, [JSON.stringify(p)])).rows[0].r;
   },
 };
-const blob: MiBlob = { get: async () => null, put: async () => {}, list: async () => [], remove: async () => {} };
+const files = new Map<string, Buffer>();
+const blob: MiBlob = {
+  get: async (path) => files.get(path) ?? null,
+  put: async (path, data) => void files.set(path, Buffer.from(data)),
+  list: async (folder) => [...files.keys()].filter((k) => k.startsWith(`${folder}/`)).map((k) => k.slice(folder.length + 1)),
+  remove: async (paths) => paths.forEach((p) => files.delete(p)),
+};
 const runMock = vi.fn();
 vi.mock("../api/_lib/marketIntel.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api/_lib/marketIntel")>();
@@ -30,6 +37,8 @@ vi.mock("../api/_lib/marketIntel.js", async (importOriginal) => {
 });
 
 const { default: handler } = await import("../api/admin/market-intel.ts");
+const { DEFAULT_TUNING } = await import("../src/admin/utils/marketIntel");
+const { variantById } = await import("../src/admin/utils/marketIntelReview");
 const { default: cron } = await import("../api/market-intel/process.ts");
 
 const OWNER = "owner-token";
@@ -134,7 +143,7 @@ describe("settings", () => {
   it("saves valid settings and audits the change", async () => {
     const res = await call("PUT", { body: { settings: valid } });
     expect(res.statusCode).toBe(200);
-    expect(res.body.settings).toEqual(valid);
+    expect(res.body.settings).toEqual({ ...valid, modelTuning: null });
     expect(state.tables.admin_audit_log).toHaveLength(1);
     expect(state.tables.admin_audit_log[0]).toMatchObject({ action: "market_intel.settings_changed", actor_role: "admin" });
     expect((state.tables.admin_audit_log[0].after as Record<string, unknown>).newModelVersion).toBe(true);
@@ -219,5 +228,98 @@ describe("the cron endpoint", () => {
     expect(Object.keys(res.body).sort()).toEqual(["evaluations", "exits", "historyDays", "ok", "predictions", "priceDate", "sourcing", "status"]);
     // Without ?preview=run a preview is still skipped like any cron call.
     expect((await hit({}, "Bearer s3cret")).body).toMatchObject({ skipped: "not production" });
+  });
+});
+
+describe("daily review", () => {
+  const reportFor = (date: string, suggestion: boolean) =>
+    gzipSync(
+      Buffer.from(
+        JSON.stringify({
+          v: 1,
+          date,
+          generatedAt: `${date}T15:41:00.000Z`,
+          targetPct: 20,
+          perDay: 20,
+          horizon: 14,
+          days: 12,
+          cards: 20_000,
+          coverage: [],
+          upcoming: [],
+          groups: [],
+          signals: [],
+          calibration: [],
+          variants: [],
+          suggestion: suggestion
+            ? {
+                variant: "breadth_up",
+                label: "More weight on other printings rising",
+                description: "Doubles the points for other printings rising.",
+                horizon: 14,
+                days: 12,
+                picks: 240,
+                hits: 48,
+                currentPicks: 240,
+                currentHits: 12,
+                pValue: 0.001,
+                tuning: variantById("breadth_up")!.apply(DEFAULT_TUNING),
+              }
+            : null,
+          current: { label: "Original model (heuristic-v1)", variant: null, adoptedAt: null, comparingSince: null },
+          winners: [],
+          misses: [],
+          trend: [],
+          lessons: ["A lesson."],
+        }),
+      ),
+    );
+
+  it("is empty before the first review, and can't adopt anything", async () => {
+    const res = await call("GET", { query: { view: "review" } });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toMatchObject({ date: null, latest: null, dates: [], report: null, adopted: null });
+    const adopt = await call("POST", { body: { action: "adopt", variant: "breadth_up", date: "2026-12-20" } });
+    expect(adopt.statusCode).toBe(409);
+    expect(state.tables.admin_audit_log).toHaveLength(0);
+  });
+
+  it("serves the latest review or a chosen one", async () => {
+    files.set("market-intel/review/reports/2026-12-19.json.gz", reportFor("2026-12-19", true));
+    files.set("market-intel/review/reports/2026-12-20.json.gz", reportFor("2026-12-20", true));
+    const latest = await call("GET", { query: { view: "review" } });
+    expect(latest.body).toMatchObject({ date: "2026-12-20", latest: "2026-12-20", dates: ["2026-12-20", "2026-12-19"] });
+    expect(latest.body.report.suggestion.variant).toBe("breadth_up");
+    expect((await call("GET", { query: { view: "review", date: "2026-12-19" } })).body.date).toBe("2026-12-19");
+    expect((await call("GET", { query: { view: "review", date: "1999-01-01" } })).body.date).toBe("2026-12-20");
+  });
+
+  it("adopts only the latest review's proven suggestion, owner only", async () => {
+    expect((await call("POST", { auth: STAFF, body: { action: "adopt", variant: "breadth_up", date: "2026-12-20" } })).statusCode).toBe(403);
+    const stale = await call("POST", { body: { action: "adopt", variant: "breadth_up", date: "2026-12-19" } });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.body.message).toMatch(/newer Daily Review/);
+    expect((await call("POST", { body: { action: "adopt", variant: "early_up", date: "2026-12-20" } })).statusCode).toBe(409);
+    expect(state.tables.admin_audit_log).toHaveLength(0);
+
+    const res = await call("POST", { body: { action: "adopt", variant: "breadth_up", date: "2026-12-20" } });
+    expect(res.statusCode).toBe(200);
+    expect(res.body.outcome.message).toMatch(/^From the next run, the model uses: more weight on other printings rising/);
+    expect(res.body.settings.modelTuning).toMatchObject({ variant: "breadth_up", reviewDate: "2026-12-20", evidence: { picks: 240, hits: 48 } });
+    expect(res.body.settings.modelTuning.tuning).toEqual(variantById("breadth_up")!.apply(DEFAULT_TUNING));
+    expect(state.tables.admin_audit_log[0]).toMatchObject({ action: "market_intel.model_adopted", actor_role: "admin" });
+    const row = (await pg.query<{ w: Record<string, unknown> }>("select model_weights w from public.mi_settings")).rows[0];
+    expect(row.w).toMatchObject({ variant: "breadth_up" });
+  });
+
+  it("keeps adopted weights when the settings form is saved, and can go back to the original", async () => {
+    const s = (await call("GET", { query: { view: "settings" } })).body.settings;
+    const saved = await call("PUT", { body: { settings: { ...s, modelTuning: null, minMarginPct: 25 } } });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.body.settings.modelTuning.variant).toBe("breadth_up");
+    const reset = await call("POST", { body: { action: "reset_model" } });
+    expect(reset.statusCode).toBe(200);
+    expect(reset.body.settings.modelTuning).toBeNull();
+    expect(state.tables.admin_audit_log.map((a) => a.action)).toEqual(["market_intel.settings_changed", "market_intel.model_reset"]);
+    expect((await call("POST", { body: { action: "reset_model" } })).statusCode).toBe(409);
   });
 });
