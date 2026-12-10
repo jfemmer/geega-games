@@ -1,6 +1,7 @@
 import type { IconName } from "../ui/Icon";
 import { ADMIN_BASE } from "../../hooks/useRouter";
 import { MI_ADMIN_BASE, MI_SUBSECTIONS } from "../../utils/marketIntel";
+import { BIZ_ADMIN_BASE, BIZ_SUBSECTIONS } from "../../utils/business";
 
 export interface NavChild {
   key: string;
@@ -21,6 +22,18 @@ export interface NavItem {
 
 export const NAV_ITEMS: NavItem[] = [
   { key: "overview", label: "Overview", icon: "overview", path: ADMIN_BASE },
+  {
+    key: "business",
+    label: "Business",
+    icon: "briefcase",
+    path: BIZ_ADMIN_BASE,
+    ownerOnly: true,
+    children: BIZ_SUBSECTIONS.map((s) => ({
+      key: s.key,
+      label: s.label,
+      path: s.key === "overview" ? BIZ_ADMIN_BASE : `${BIZ_ADMIN_BASE}/${s.key}`,
+    })),
+  },
   {
     key: "inventory",
     label: "Inventory",
@@ -172,6 +185,7 @@ export function navItemsFor(role: string | null): NavItem[] {
 
 export const SECTION_TITLES: Record<string, string> = {
   overview: "Overview",
+  business: "Business",
   inventory: "Inventory",
   orders: "Orders",
   pos: "Register",

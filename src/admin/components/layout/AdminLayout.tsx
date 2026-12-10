@@ -10,6 +10,7 @@ import { supabase } from "../../../supabase";
 import { disablePushForSignOut, syncPushOnOpen } from "../../services/push";
 import { NotificationSettingsModal } from "./NotificationSettingsModal";
 import { PushPromptBanner } from "./PushPromptBanner";
+import { bizTimer } from "../../services/bizTimer";
 
 export function AdminLayout({
   activeKey,
@@ -76,6 +77,7 @@ export function AdminLayout({
       <div className={`gg-main ${collapsed ? "gg-main--collapsed" : ""}`}>
         <TopBar
           breadcrumb={fullBreadcrumb}
+          activePath={activePath ?? ""}
           onOpenSearch={() => setSearchOpen(true)}
           onToggleSidebar={() => setMobileOpen((v) => !v)}
           menuBadge={navBadgeTotal(counts)}
@@ -84,6 +86,8 @@ export function AdminLayout({
           onSignOut={async () => {
             // Signed out = this device stops getting store alerts.
             await disablePushForSignOut();
+            // And forgets this device's cached timer state.
+            bizTimer.disable(true);
             const { error } = await supabase.auth.signOut();
             if (error) toast.error(error.message);
           }}

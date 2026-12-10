@@ -56,7 +56,11 @@ export type IconName =
   | "message"
   | "cards"
   | "trophy"
-  | "target";
+  | "target"
+  | "play"
+  | "stop"
+  | "briefcase"
+  | "cloudOff";
 
 const PATHS: Record<IconName, string> = {
   overview:
@@ -135,6 +139,11 @@ const PATHS: Record<IconName, string> = {
     "M7 4h10v5a5 5 0 0 1-10 0V4ZM7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3M12 14v4M8 21h8M9 18h6v3H9z",
   target:
     "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm0-4a6 6 0 1 0 0-12 6 6 0 0 0 0 12Zm0-4a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z",
+  play: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm-2-14 6 4-6 4V8Z",
+  stop: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM9 9h6v6H9V9Z",
+  // A briefcase: the business itself.
+  briefcase: "M3 7h18v13H3V7Zm5 0V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18",
+  cloudOff: "M2 2l20 20M5.8 5.8A6 6 0 0 0 6 18h11M20.9 16.6A4.5 4.5 0 0 0 17.5 9h-1A6 6 0 0 0 9.4 4.3",
 };
 
 interface IconProps {

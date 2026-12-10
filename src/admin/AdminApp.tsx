@@ -27,6 +27,8 @@ import { TrendsPage } from "./pages/TrendsPage";
 import { MarketInsightsPage } from "./pages/MarketInsightsPage";
 import { MarketIntelPage } from "./pages/marketIntel/MarketIntelPage";
 import { MI_SUBSECTIONS, miSubsectionOf } from "./utils/marketIntel";
+import { BusinessPage } from "./pages/business/BusinessPage";
+import { BIZ_SUBSECTIONS, bizSubsectionOf } from "./utils/business";
 import { StorewideSalePage } from "./pages/StorewideSalePage";
 import { VacationModePage } from "./pages/VacationModePage";
 import { CheckoutSettingsPage } from "./pages/CheckoutSettingsPage";
@@ -88,6 +90,10 @@ function AdminDashboard() {
     const sub = miSubsectionOf(path);
     if (sub !== "overview") breadcrumb.push(MI_SUBSECTIONS.find((s) => s.key === sub)?.label ?? "");
   }
+  if (section === "business") {
+    const sub = bizSubsectionOf(path);
+    if (sub !== "overview") breadcrumb.push(BIZ_SUBSECTIONS.find((s) => s.key === sub)?.label ?? "");
+  }
 
   function renderPage() {
     switch (section) {
@@ -142,6 +148,8 @@ function AdminDashboard() {
         return <MarketInsightsPage query={query} onNavigate={navigate} />;
       case "market-intel":
         return <MarketIntelPage path={path} onNavigate={navigate} />;
+      case "business":
+        return <BusinessPage path={path} onNavigate={navigate} />;
       case "sale":
         return <StorewideSalePage />;
       case "yard-sale":

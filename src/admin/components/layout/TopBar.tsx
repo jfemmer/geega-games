@@ -5,6 +5,7 @@ import { timeAgo } from "../../utils/format";
 import { useCurrentAdmin } from "../../hooks/useCurrentAdmin";
 import { adminFetch } from "../../repositories/apiClient";
 import { badgeText } from "../../utils/navBadges";
+import { TimerWidget } from "./TimerWidget";
 
 /** Up-to-two-letter initials from a display name or email. */
 function adminInitials(name: string, email: string | null): string {
@@ -54,6 +55,7 @@ const NOTIFICATION_ICON: Record<Notification["kind"], Parameters<typeof Icon>[0]
 
 export function TopBar({
   breadcrumb,
+  activePath = "",
   onOpenSearch,
   onToggleSidebar,
   menuBadge = 0,
@@ -62,6 +64,8 @@ export function TopBar({
   onSignOut,
 }: {
   breadcrumb: string[];
+  /** The current admin path (the work timer detects what's being worked on from it). */
+  activePath?: string;
   onOpenSearch: () => void;
   onToggleSidebar: () => void;
   /** Everything waiting across the sidebar, shown on the phone menu button. */
@@ -186,6 +190,7 @@ export function TopBar({
       </div>
 
       <div className="gg-topbar__right">
+        <TimerWidget path={activePath} onNavigate={onNavigate} />
         <button
           className="gg-topbar__searchbtn"
           onClick={onOpenSearch}
