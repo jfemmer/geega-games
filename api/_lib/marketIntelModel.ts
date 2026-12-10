@@ -3,21 +3,28 @@ import { priceStringToCents } from "../../src/admin/services/scryfall.js";
 import type { Prices } from "./priceWatchCompare.js";
 import { KINDS, type PriceHistory } from "./marketIntelHistory.js";
 import {
+  DEFAULT_SCORE_WEIGHTS,
   MI_FINISHES,
   MI_WINDOW_DAYS,
   addDaysIso,
+  isDefaultTuning,
+  normalizeTuning,
+  type AdoptedTuning,
   type MiCardTrend,
   type MiFinish,
   type MiSetTrend,
   type MiSettings,
   type MiStage,
   type MiWatchItem,
+  type ScoreWeights,
 } from "../../src/admin/utils/marketIntel.js";
 
 // The prediction rules (pure: no network or database).
 //
 // MODEL (heuristic-v1). A transparent score, 0–100, for each printing + finish
-// worth at least the minimum price, from its last 35 days of prices:
+// worth at least the minimum price, from its last 35 days of prices (the
+// weights below are the originals; the owner can adopt different ones from a
+// Daily Review suggestion, which makes a new model version):
 //   persistence   25  how many of the last 7 days it rose
 //   breadth       20  other printings of the same card rising too (demand, not
 //                     one seller's listing)
@@ -151,9 +158,16 @@ export interface ModelParams {
   cooldownDays: number;
   maxJumpPct: number;
   perCard: number;
+  /** Only when the owner adopted different weights (absent: the originals, so the version is unchanged). */
+  weights?: ScoreWeights;
+  /** Only when adopted and on: never pick a card already spiking. */
+  skipInSpike?: boolean;
 }
 
-export function modelParamsFrom(s: Pick<MiSettings, "minPriceCents" | "targetRisePct" | "predictionsPerDay">): ModelParams {
+export function modelParamsFrom(
+  s: Pick<MiSettings, "minPriceCents" | "targetRisePct" | "predictionsPerDay"> & { modelTuning?: AdoptedTuning | null },
+): ModelParams {
+  const adopted = s.modelTuning && !isDefaultTuning(s.modelTuning.tuning) ? normalizeTuning(s.modelTuning.tuning) : null;
   return {
     minPriceCents: s.minPriceCents,
     targetPct: s.targetRisePct,
@@ -167,6 +181,8 @@ export function modelParamsFrom(s: Pick<MiSettings, "minPriceCents" | "targetRis
     cooldownDays: 14,
     maxJumpPct: 300,
     perCard: 2,
+    ...(adopted ? { weights: adopted.weights } : {}),
+    ...(adopted?.skipInSpike ? { skipInSpike: true } : {}),
   };
 }
 
@@ -317,19 +333,20 @@ export function stageOf(f: Pick<Features, "c3" | "c7">, p: Pick<ModelParams, "sp
 export function scoreFeatures(
   f: Features,
   ctx: { otherPrintingsRising: number; otherFinishRising: boolean },
-  p: Pick<ModelParams, "minRisePct">,
+  p: Pick<ModelParams, "minRisePct" | "weights">,
 ): { score: number; parts: ScoreParts } | null {
   if (f.c7 == null || f.c7 < p.minRisePct) return null;
   if (f.c1 != null && f.c1 < -2) return null;
-  const persistence = 25 * clamp01(f.up7 / 6);
-  const breadth = 20 * clamp01(ctx.otherPrintingsRising / 3);
-  const finish = ctx.otherFinishRising ? 10 : 0;
+  const w = p.weights ?? DEFAULT_SCORE_WEIGHTS;
+  const persistence = w.persistence * clamp01(f.up7 / 6);
+  const breadth = w.breadth * clamp01(ctx.otherPrintingsRising / 3);
+  const finish = ctx.otherFinishRising ? w.finish : 0;
   const ratio = f.c3 != null && f.c3 > 0 ? f.c3 / f.c7 : 0;
-  const acceleration = 15 * clamp01((ratio - 0.3) / 0.4);
+  const acceleration = w.acceleration * clamp01((ratio - 0.3) / 0.4);
   const noise = Math.max((f.vol14 ?? 0) * Math.sqrt(7), 1);
-  const steadiness = 15 * clamp01(f.c7 / noise / 3);
-  const early = 15 * (f.c7 <= 40 ? 1 : clamp01(1 - (f.c7 - 40) / 110));
-  const penalty = (f.down7 >= 3 ? 10 : 0) + (f.c30 != null && f.c30 < -25 ? 5 : 0);
+  const steadiness = w.steadiness * clamp01(f.c7 / noise / 3);
+  const early = w.early * (f.c7 <= 40 ? 1 : clamp01(1 - (f.c7 - 40) / 110));
+  const penalty = (f.down7 >= 3 ? w.manyDownDays : 0) + (f.c30 != null && f.c30 < -25 ? w.longFall : 0);
   const parts: ScoreParts = {
     persistence: r1(persistence),
     breadth: r1(breadth),
@@ -470,6 +487,7 @@ export function selectModel(
     const card = c.meta.oracleId ?? c.meta.id;
     let reason: MiWatchItem["reason"] | null = null;
     if ((c.score ?? 0) < p.scoreThreshold) reason = "below_threshold";
+    else if (p.skipInSpike && c.stage === "in_spike") reason = "already_spiking";
     else if (cooldown.has(cooldownKey("model", c.meta.id, c.finish))) reason = "cooldown";
     else if ((perCard.get(card) ?? 0) >= p.perCard) reason = "diversity";
     else if (picks.length >= p.perDay) reason = "daily_cap";

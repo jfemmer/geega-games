@@ -1,10 +1,12 @@
 import { marketFinishOf } from "./priceWatchCompare.js";
 import { REPORT_FOLDER, readReport, type MiBlob, type MiDb } from "./marketIntel.js";
+import { readReview, reviewDates } from "./marketIntelReview.js";
 import {
   MI_HORIZONS,
   compareRates,
   daysBetween,
   estimatedProfitCents,
+  isMiResultSort,
   maxBuyCents,
   miSettingsFromRow,
   seriesKey,
@@ -489,12 +491,15 @@ export function resultsFilters(q: Record<string, unknown>) {
     const n = Number(v);
     return Number.isInteger(n) && n >= 0 ? Math.min(n, max) : d;
   };
+  const search = typeof q.q === "string" ? q.q.trim().slice(0, 100) : "";
   return {
     strategy: pick(q.strategy, STRATEGIES) ?? "model",
     outcome: pick(q.outcome, OUTCOMES),
     stage: pick(q.stage, STAGES),
     from: day(q.from),
     to: day(q.to),
+    sort: isMiResultSort(q.sort) ? q.sort : "newest",
+    q: search || undefined,
     limit: int(q.limit, 100, 500),
     offset: int(q.offset, 0, 1_000_000),
   };
@@ -502,9 +507,17 @@ export function resultsFilters(q: Record<string, unknown>) {
 
 export async function resultsView(ctx: MiCtx, q: Record<string, unknown>) {
   const f = resultsFilters(q);
-  const [list, accuracyRaw] = await Promise.all([listPredictions(ctx, f), ctx.db.rpc<Row>("mi_accuracy", {})]);
+  const [list, accuracyRaw, runs] = await Promise.all([listPredictions(ctx, f), ctx.db.rpc<Row>("mi_accuracy", {}), runsOf(ctx, 7)]);
   const accuracy = toAccuracy(accuracyRaw);
-  return { filters: f, total: list.total, rows: list.rows, outcomes: accuracy.outcomes, trades: accuracy.trades };
+  return {
+    filters: f,
+    // The latest price day, for "day N of 30".
+    priceDate: currentDay(runs),
+    total: list.total,
+    rows: list.rows,
+    outcomes: accuracy.outcomes,
+    trades: accuracy.trades,
+  };
 }
 
 export async function inventoryView(ctx: MiCtx) {
@@ -557,6 +570,20 @@ export async function settingsView(ctx: MiCtx) {
     runs,
     versions: toAccuracy(accuracyRaw).versions,
     sources: report?.sources ?? null,
+  };
+}
+
+/** The Daily Review: the chosen day's report (default the latest), the days on hand, and the weights in use. */
+export async function reviewView(ctx: MiCtx, q: Record<string, unknown>) {
+  const [dates, settings] = await Promise.all([reviewDates(ctx.blob), settingsOf(ctx)]);
+  const latest = dates.at(-1) ?? null;
+  const date = typeof q.date === "string" && ISO_DAY.test(q.date) && dates.includes(q.date) ? q.date : latest;
+  return {
+    date,
+    latest,
+    dates: dates.slice(-60).reverse(),
+    report: date ? await readReview(ctx.blob, date) : null,
+    adopted: settings.modelTuning,
   };
 }
 

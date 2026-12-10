@@ -34,6 +34,7 @@ import {
   type PrintingMeta,
 } from "./marketIntelModel.js";
 import { fetchCardKingdom, fetchTcgLows, type CkQuote, type TcgNeed } from "./marketIntelSources.js";
+import { runReview } from "./marketIntelReview.js";
 import {
   addDaysIso,
   assumptionsFrom,
@@ -60,13 +61,17 @@ import {
 //   4. Record today's price for every card under test, then let the database
 //      record each checkpoint that's due and close simulated positions whose
 //      exit rule fired.
-//   5. Value the store's own cards, find emerging trends, quote purchase
+//   5. The Daily Review (marketIntelReview.ts): save today's scored cards,
+//      grade earlier days' cards whose 7/14/30-day windows have passed, and
+//      write the day's review. It never changes the model by itself.
+//   6. Value the store's own cards, find emerging trends, quote purchase
 //      prices (Card Kingdom; TCGplayer Low when turned on), and save it all as
 //      the day's report file for the admin pages.
 //
-// Every step but 5's purchase prices must succeed or the run is marked failed
-// (and retried by the next run). Nothing here changes a price, listing,
-// inventory or purchase.
+// Every step but the review and the purchase prices must succeed or the run
+// is marked failed (and retried by the next run); a review that fails or runs
+// out of time picks up where it left off the next day. Nothing here changes a
+// price, listing, inventory or purchase.
 
 export const HISTORY_PATH = "market-intel/history-v1.bin.gz";
 export const REPORT_FOLDER = "market-intel/reports";
@@ -76,6 +81,8 @@ const MIN_EXPECTED_PRINTINGS = 20_000;
 const MAX_HISTORY_BYTES = 19 * 1024 * 1024;
 /** Purchase-price lookups are skipped (and retried later) past this much of the run. */
 const SOURCING_DEADLINE_MS = 80_000;
+/** The review starts no new day's grading past this much of the run (it continues the next day). */
+const REVIEW_DEADLINE_MS = 55_000;
 
 export function reportPath(date: string): string {
   return `${REPORT_FOLDER}/${date}.json.gz`;
@@ -280,7 +287,14 @@ export async function runMarketIntel(options: MiRunOptions): Promise<MiRunOutcom
     const cands = analyzeMarket(history, meta, priceDate, params);
     const vp = versionParams(params);
     const [modelV, momentumV, controlV] = await Promise.all([
-      db.rpc<{ id: number }>("mi_model_version", { strategy: "model", code: MODEL_CODE, params: vp.model, description: "Heuristic score: persistence, breadth, finish, acceleration, steadiness, early-stage." }),
+      db.rpc<{ id: number }>("mi_model_version", {
+        strategy: "model",
+        code: MODEL_CODE,
+        params: vp.model,
+        description: params.weights
+          ? `Heuristic score with weights adopted from the ${settings.modelTuning?.reviewDate ?? ""} Daily Review: ${settings.modelTuning?.label ?? "custom"}.`.slice(0, 500)
+          : "Heuristic score: persistence, breadth, finish, acceleration, steadiness, early-stage.",
+      }),
       db.rpc<{ id: number }>("mi_model_version", { strategy: "momentum", code: MOMENTUM_CODE, params: vp.momentum, description: "Biggest 7-day risers." }),
       db.rpc<{ id: number }>("mi_model_version", { strategy: "control", code: CONTROL_CODE, params: vp.control, description: "Random card matched on finish, rarity and price band." }),
     ]);
@@ -327,7 +341,29 @@ export async function runMarketIntel(options: MiRunOptions): Promise<MiRunOutcom
     const exits = await db.rpc<{ recorded: number }>("mi_settle_positions", { today: priceDate });
     lap("evaluated");
 
-    // 7. The day's report: the store's cards, trends, purchase prices.
+    // 7. The Daily Review. Never fails the run: what it doesn't finish, it finishes tomorrow.
+    let review: Record<string, unknown>;
+    try {
+      const r = await runReview({
+        db,
+        blob,
+        history,
+        meta,
+        priceDate,
+        cands,
+        params,
+        adopted: settings.modelTuning,
+        outOfTime: () => elapsed() > REVIEW_DEADLINE_MS,
+      });
+      review = { status: r.status, backfilled: r.backfilled, processed: r.processed, horizon: r.horizon, suggestion: r.suggestion };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn("[marketIntel] daily review failed", msg);
+      review = { status: "failed", error: msg.slice(0, 300) };
+    }
+    lap("reviewed");
+
+    // 8. The day's report: the store's cards, trends, purchase prices.
     const inventory = await db.rpc<InventoryLine[]>("mi_inventory_lines", {});
     const report: MiReport = {
       v: 1,
@@ -368,6 +404,7 @@ export async function runMarketIntel(options: MiRunOptions): Promise<MiRunOutcom
         candidates: cands.length,
         eligible: cands.filter((c) => c.eligible).length,
         scored: cands.filter((c) => c.score != null).length,
+        review,
         ...(stalePrices ? { stalePrices: true } : {}),
       },
     });

@@ -1,31 +1,36 @@
 import { useState, type FormEvent } from "react";
 import { SectionCard } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
+import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { TextField } from "../../components/ui/Field";
 import { ErrorState, TableSkeleton } from "../../components/ui/States";
 import { useToast } from "../../hooks/useToast";
 import { DEFAULT_MI_SETTINGS, MI_SETTING_LIMITS, modelTermsChanged, profitPriceCents, validateMiSettings, type MiSettings } from "../../utils/marketIntel";
-import { runNow, saveSettings, useMiView, type SettingsData } from "./miApi";
+import { describeTuning } from "../../utils/marketIntelReview";
+import { resetModel, runNow, saveSettings, useMiView, type SettingsData } from "./miApi";
 import { RunLine } from "./MiBits";
-import { money } from "./miFormat";
+import { day, money } from "./miFormat";
 
 // Owner settings. Money is typed in dollars and stored in cents.
 
-type Draft = Record<keyof MiSettings, string | boolean>;
+/** Every setting the form edits (the model's weights change only from a Daily Review). */
+type DraftKey = Exclude<keyof MiSettings, "modelTuning">;
+type Draft = Record<DraftKey, string | boolean>;
 
 const DOLLAR_FIELDS = new Set<keyof MiSettings>(["minPriceCents", "sellFeeFixedCents", "shipOutCents", "buyShipCents"]);
 
 function toDraft(s: MiSettings): Draft {
   const d = {} as Draft;
-  for (const [k, v] of Object.entries(s) as [keyof MiSettings, number | boolean][]) {
-    d[k] = typeof v === "boolean" ? v : DOLLAR_FIELDS.has(k) ? (v / 100).toFixed(2) : String(v);
+  for (const [k, v] of Object.entries(s) as [keyof MiSettings, unknown][]) {
+    if (k === "modelTuning") continue;
+    d[k] = typeof v === "boolean" ? v : DOLLAR_FIELDS.has(k) ? (Number(v) / 100).toFixed(2) : String(v);
   }
   return d;
 }
 
 function fromDraft(d: Draft): unknown {
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(d) as [keyof MiSettings, string | boolean][]) {
+  for (const [k, v] of Object.entries(d) as [DraftKey, string | boolean][]) {
     if (typeof v === "boolean") out[k] = v;
     else {
       const n = Number(v);
@@ -42,6 +47,7 @@ export function MiSettingsPage() {
   const [saving, setSaving] = useState(false);
   const [running, setRunning] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
 
   // Fresh settings from the server (first load, save, run) reset the form.
   const [draftFrom, setDraftFrom] = useState<SettingsData | null>(null);
@@ -67,8 +73,20 @@ export function MiSettingsPage() {
 
   const parsed = validateMiSettings(fromDraft(draft));
   const newVersion = parsed.ok && modelTermsChanged(data.settings, parsed.settings);
-  const set = (k: keyof MiSettings, v: string | boolean) => setDraft({ ...draft, [k]: v });
-  const num = (k: keyof MiSettings, label: string, hint: string, opts: { dollars?: boolean; step?: string } = {}) => {
+  const set = (k: DraftKey, v: string | boolean) => setDraft({ ...draft, [k]: v });
+  const adopted = data.settings.modelTuning;
+  async function reset() {
+    try {
+      const res = await resetModel();
+      toast.success(res.outcome.message);
+      setData(res);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't change the model.");
+    } finally {
+      setConfirmReset(false);
+    }
+  }
+  const num = (k: DraftKey, label: string, hint: string, opts: { dollars?: boolean; step?: string } = {}) => {
     const [min, max] = MI_SETTING_LIMITS[k as keyof typeof MI_SETTING_LIMITS];
     return (
       <TextField
@@ -151,6 +169,38 @@ export function MiSettingsPage() {
             {num("predictionsPerDay", "Predictions per day", "Model picks a day; the momentum baseline gets as many, the control one per pick.")}
           </div>
           {newVersion && <p className="gg-mi-warn">Changing these starts a new model version, so results are never mixed across different rules.</p>}
+        </SectionCard>
+
+        <SectionCard title="Model weights">
+          {adopted ? (
+            <>
+              <p>
+                <strong>{adopted.label}</strong>, adopted {day(adopted.adoptedAt.slice(0, 10))} from the {day(adopted.reviewDate)} Daily Review.
+              </p>
+              <ul className="gg-mi-sources">
+                {describeTuning(adopted.tuning).map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+              <div className="gg-mi-save">
+                <Button type="button" variant="secondary" onClick={() => setConfirmReset(true)}>
+                  Go back to the original weights
+                </Button>
+              </div>
+              <ConfirmDialog
+                open={confirmReset}
+                title="Go back to the original weights?"
+                message="From the next run the model scores cards with heuristic-v1's original weights, as a new version. Recorded predictions keep theirs."
+                confirmLabel="Go back"
+                onConfirm={reset}
+                onCancel={() => setConfirmReset(false)}
+              />
+            </>
+          ) : (
+            <p className="gg-muted">
+              Original weights (heuristic-v1). They change only when you start using a change the Daily Review has proven picks better.
+            </p>
+          )}
         </SectionCard>
 
         <SectionCard title="Costs (for every profit figure)">

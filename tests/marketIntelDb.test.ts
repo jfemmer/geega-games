@@ -9,7 +9,9 @@ import { PGlite } from "@electric-sql/pglite";
 // results decided by the database, simulated trades and their money, the
 // outcome view, accuracy and portfolio reads, and service-role-only access.
 
-const MIGRATION = readFileSync(new URL("../supabase/migrations/20261209210000_market_intelligence.sql", import.meta.url), "utf8");
+const MIGRATION = ["20261209210000_market_intelligence.sql", "20261210180000_market_intel_results_sort.sql", "20261210200000_market_intel_review.sql"]
+  .map((f) => readFileSync(new URL(`../supabase/migrations/${f}`, import.meta.url), "utf8"))
+  .join("\n");
 
 // What production has that the migration touches.
 const STANDINS = `
@@ -111,6 +113,17 @@ describe("settings", () => {
     expect(s.min_price_cents).toBe(500);
     expect(await errorOf(`select public.mi_save_settings('{"settings":{"predictions_per_day":500}}'::jsonb)`)).toMatch(/check/);
     await rpc("mi_save_settings", { settings: { target_rise_pct: 20, use_tcgcsv: false } });
+  });
+
+  it("keeps adopted model weights apart from the form's settings", async () => {
+    expect((await rpc("mi_get_settings")).model_weights).toBeNull();
+    const weights = { tuning: { weights: { persistence: 25, breadth: 20, finish: 10, acceleration: 15, steadiness: 15, early: 15, manyDownDays: 10, longFall: 5 }, skipInSpike: true }, variant: "skip_spikes" };
+    expect((await rpc("mi_save_settings", { model_weights: weights })).model_weights).toMatchObject({ variant: "skip_spikes" });
+    // Saving the form (no model_weights key) leaves them alone.
+    expect((await rpc("mi_save_settings", { settings: { min_margin_pct: 16 } })).model_weights).toMatchObject({ variant: "skip_spikes" });
+    expect((await rpc("mi_save_settings", { model_weights: null, settings: { min_margin_pct: 15 } })).model_weights).toBeNull();
+    expect(await errorOf(`update public.mi_settings set model_weights = '[1]'::jsonb`)).toMatch(/check/);
+    expect(await errorOf(`update public.mi_settings set model_weights = '{"tuning": {}}'::jsonb`)).toMatch(/check/);
   });
 });
 
@@ -356,6 +369,35 @@ describe("reads for the admin pages", () => {
     const open = await rpc("mi_list_predictions", { open_only: true, today: "2026-12-10" });
     expect(open.total).toBe(5);
     expect((await rpc("mi_list_predictions", { open_only: true, today: "2027-02-01" })).total).toBe(0);
+  });
+
+  it("sorts and searches the list, and pages in that order", async () => {
+    const ids = async (p: Row) => (await rpc("mi_list_predictions", p)).rows.map((r: Row) => r.scryfall_id);
+    const cards = (...ns: number[]) => ns.map(CARD);
+    // No sort (and an unknown one): the original order, newest day, then score, then id.
+    expect(await ids({})).toEqual(cards(1, 2, 3, 4, 5));
+    expect(await ids({ sort: "bogus" })).toEqual(cards(1, 2, 3, 4, 5));
+    // Latest price vs predicted: 1 +70%, 2 +12%, 4 +4.8%, 5 −2.1%, 3 −5%.
+    expect(await ids({ sort: "gain" })).toEqual(cards(1, 2, 4, 5, 3));
+    expect(await ids({ sort: "drop" })).toEqual(cards(3, 5, 4, 2, 1));
+    expect(await ids({ sort: "price" })).toEqual(cards(4, 1, 3, 2, 5));
+    expect(await ids({ sort: "name" })).toEqual(cards(1, 2, 3, 4, 5));
+    expect((await ids({ sort: "score" })).slice(0, 2)).toEqual(cards(1, 2)); // unscored picks last
+    const nets = (await rpc("mi_list_predictions", { sort: "profit" })).rows.map((r: Row) => r.net_cents as number);
+    expect(nets[0]).toBe(245);
+    expect(nets).toEqual([...nets].sort((a, b) => b - a));
+
+    const page = await rpc("mi_list_predictions", { sort: "gain", limit: 2, offset: 2 });
+    expect(page.total).toBe(5);
+    expect(page.rows.map((r: Row) => r.scryfall_id)).toEqual(cards(4, 5));
+    expect(page.rows[0]).not.toHaveProperty("sort_rank");
+    expect(page.rows[0]).not.toHaveProperty("now_change_pct");
+    expect(page.rows[0]).not.toHaveProperty("commitment");
+
+    expect(await ids({ q: "card 3" })).toEqual(cards(3));
+    expect(await ids({ q: " mh2 " })).toHaveLength(5); // set code, any case
+    expect(await ids({ q: "%" })).toEqual([]); // literal, not a wildcard
+    expect(await ids({ q: "card", strategy: "control", sort: "gain" })).toEqual(cards(4, 5));
   });
 
   it("gives one prediction's record, trades and price path", async () => {

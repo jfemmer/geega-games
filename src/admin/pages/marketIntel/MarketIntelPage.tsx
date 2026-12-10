@@ -11,6 +11,7 @@ import { MiResults } from "./MiResults";
 import { MiInventory } from "./MiInventory";
 import { MiPortfolio } from "./MiPortfolio";
 import { MiAccuracy } from "./MiAccuracy";
+import { MiReview } from "./MiReview";
 import { MiSettingsPage } from "./MiSettings";
 
 // Market Intelligence (owner only): the MTG price-prediction experiment. Each
@@ -26,6 +27,7 @@ const DESCRIPTIONS: Record<MiSubsection, string> = {
   inventory: "Your cards that are predicted to rise, and where to buy predicted cards for less than they're worth.",
   portfolio: "One simulated copy bought for every prediction, sold by fixed rules. No real money.",
   accuracy: "Is the model better than chance and better than simply buying what's already rising?",
+  review: "What made predictions work, learned each morning from every card the model scored, and changes that would pick better.",
   settings: "Model terms, cost assumptions and price sources.",
 };
 
@@ -64,6 +66,7 @@ export function MarketIntelPage({ path, onNavigate }: { path: string; onNavigate
       {sub === "inventory" && <MiInventory onNavigate={onNavigate} />}
       {sub === "portfolio" && <MiPortfolio />}
       {sub === "accuracy" && <MiAccuracy />}
+      {sub === "review" && <MiReview />}
       {sub === "settings" && <MiSettingsPage />}
     </div>
   );

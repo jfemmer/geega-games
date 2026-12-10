@@ -11,8 +11,11 @@ import {
   OUTCOME_LABELS,
   STAGE_LABELS,
   STRATEGY_LABELS,
+  addDaysIso,
+  changeSincePct,
   formatChangePct,
   scryfallImageUrl,
+  targetProgress,
   type MiAction,
   type MiFinish,
   type MiOutcome,
@@ -47,11 +50,16 @@ export function CardCell({
     <div className="gg-cardcell gg-mi-card">
       <img className="gg-cardcell__img gg-mi-card__img" src={scryfallImageUrl(scryfallId)} alt="" width={34} height={47} loading="lazy" />
       <div className="gg-cardcell__text">
-        <a className="gg-cardcell__name" href={scryfallCardUrl(setCode, collectorNumber)} target="_blank" rel="noopener noreferrer" title="Open on Scryfall">
-          {name}
-        </a>
+        {collectorNumber ? (
+          <a className="gg-cardcell__name" href={scryfallCardUrl(setCode, collectorNumber)} target="_blank" rel="noopener noreferrer" title="Open on Scryfall">
+            {name}
+          </a>
+        ) : (
+          <span className="gg-cardcell__name">{name}</span>
+        )}
         <span className="gg-cardcell__set">
-          {setName ?? setCode} · #{collectorNumber}
+          {setName ?? setCode}
+          {collectorNumber ? ` · #${collectorNumber}` : ""}
           {finish !== "nonfoil" && <Badge tone="gold">{FINISH_SHORT[finish]}</Badge>}
         </span>
         {children}
@@ -70,7 +78,8 @@ export function PredictionCard({ p, children }: { p: MiPrediction; children?: Re
 
 export function Change({ pct, digits = 1 }: { pct: number | null | undefined; digits?: number }) {
   if (pct == null) return <span className="gg-muted">—</span>;
-  const tone: BadgeTone = pct > 0 ? "success" : pct < 0 ? "danger" : "neutral";
+  const shown = Number(pct.toFixed(digits)); // color what's displayed: −0.04% shows as 0.0%, not red
+  const tone: BadgeTone = shown > 0 ? "success" : shown < 0 ? "danger" : "neutral";
   return <Badge tone={tone}>{formatChangePct(pct, digits)}</Badge>;
 }
 
@@ -115,12 +124,13 @@ export function Checkpoints({ p }: { p: MiPrediction }) {
             </li>
           );
         }
-        const tone = c.hit ? "hit" : c.changePct == null ? "none" : c.changePct > 0 ? "up" : c.changePct < 0 ? "down" : "flat";
+        const shown = c.changePct == null ? null : Number(c.changePct.toFixed(0)); // the chip shows whole percents
+        const tone = c.hit ? "hit" : shown == null ? "none" : shown > 0 ? "up" : shown < 0 ? "down" : "flat";
         return (
           <li
             key={h}
             className={`gg-mi-check gg-mi-check--${tone}`}
-            title={`${label} (${day(c.date)}): ${c.cents == null ? "no price" : `${money(c.cents)}, ${formatChangePct(c.changePct)}`}${c.hit ? " — target reached" : ""}`}
+            title={`${label} (${day(c.date)}): ${c.cents == null ? "no price" : `${money(c.cents)}, ${formatChangePct(c.changePct)} since predicted`}${c.hit ? " — target reached" : ""}`}
           >
             <span className="gg-mi-check__h">{label}</span>
             <span className="gg-mi-check__v">{c.changePct == null ? "n/a" : formatChangePct(c.changePct, 0)}</span>
@@ -128,6 +138,106 @@ export function Checkpoints({ p }: { p: MiPrediction }) {
         );
       })}
     </ol>
+  );
+}
+
+/**
+ * Where a prediction's price stands: what it was predicted at, its target,
+ * the latest price, and a bar for how far it has gone toward the target.
+ * `today` is the latest price day; an older latest price says its date.
+ */
+export function TargetProgress({ p, today }: { p: MiPrediction; today?: string | null }) {
+  const now = p.lastCents;
+  const pct = changeSincePct(p.entryCents, now);
+  const progress = targetProgress(p.entryCents, p.targetCents, now);
+  const reached = now != null && now >= p.targetCents;
+  const share = progress == null ? null : Math.round(progress * 100);
+  const nowLabel = p.lastDate && today && p.lastDate < today ? `On ${day(p.lastDate)}` : "Now";
+  return (
+    <div className="gg-mi-progress">
+      <span className="gg-mi-progress__line">
+        <span>
+          Predicted at <strong>{money(p.entryCents)}</strong>
+        </span>
+        <span>
+          Target <strong>{money(p.targetCents)}</strong>
+        </span>
+      </span>
+      <span
+        className={`gg-mi-progress__bar${reached ? " gg-mi-progress__bar--reached" : pct != null && pct < 0 ? " gg-mi-progress__bar--below" : ""}`}
+        role="meter"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={share ?? 0}
+        aria-label={
+          share == null
+            ? "No price yet"
+            : reached
+              ? "At or above the target"
+              : pct != null && pct < 0
+                ? "Below the predicted price"
+                : `${share}% of the way from the predicted price to the target`
+        }
+      >
+        <span style={{ width: `${share ?? 0}%` }} />
+      </span>
+      <span className="gg-mi-progress__line">
+        <span className="gg-mi-nowrap">
+          {nowLabel} <strong>{now == null ? "—" : money(now)}</strong> <Change pct={pct} />
+        </span>
+      </span>
+    </div>
+  );
+}
+
+/** Each checkpoint's date, price and change, for the detail drawer (readable without hovering). */
+export function CheckpointTable({ p }: { p: MiPrediction }) {
+  return (
+    <div className="gg-mi-tablewrap">
+      <table className="gg-table gg-mi-cptable">
+        <caption className="gg-visually-hidden">Price at each checkpoint</caption>
+        <thead>
+          <tr>
+            <th scope="col">Check</th>
+            <th scope="col" className="gg-mi-right">Price</th>
+            <th scope="col" className="gg-mi-right">Change</th>
+            <th scope="col">At target?</th>
+          </tr>
+        </thead>
+        <tbody>
+          {MI_HORIZONS.map((h) => {
+            const c = p.checkpoints[String(h)];
+            const head = (
+              <th scope="row">
+                <span className="gg-mi-cptable__h">{h === 1 ? "1 day" : `${h} days`}</span>
+                <span className="gg-mi-cptable__date">{day(c ? c.date : addDaysIso(p.priceDate, h))}</span>
+              </th>
+            );
+            if (!c) {
+              return (
+                <tr key={h} className="gg-mi-cptable__pending">
+                  {head}
+                  <td className="gg-mi-right" colSpan={2}>
+                    Not checked yet
+                  </td>
+                  <td>—</td>
+                </tr>
+              );
+            }
+            return (
+              <tr key={h}>
+                {head}
+                <td className="gg-mi-right">{c.cents == null ? "No price" : money(c.cents)}</td>
+                <td className="gg-mi-right">
+                  <Change pct={c.changePct} />
+                </td>
+                <td>{c.hit ? <Badge tone="success">Yes</Badge> : <Muted>No</Muted>}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { PageHeader } from "../../components/layout/PageHeader";
 import { SectionCard } from "../../components/ui/Card";
 import { Badge } from "../../components/ui/Badge";
@@ -8,6 +8,7 @@ import { Tabs } from "../../components/ui/Nav";
 import { DataTable, type Column } from "../../components/ui/DataTable";
 import { EmptyState, ErrorState, TableSkeleton } from "../../components/ui/States";
 import { useAsync } from "../../hooks/useAsync";
+import { useDebounced } from "../../hooks/useDebounced";
 import { ADMIN_BASE } from "../../hooks/useRouter";
 import { formatCents, timeAgo } from "../../utils/format";
 import { tradeCenterRepository, type TradeListFilter } from "../../repositories/tradeCenter.supabase";
@@ -55,15 +56,6 @@ const MAIN_FILTERS: { key: TradeListFilter; label: string }[] = [
   { key: "finished", label: "Completed" },
   { key: "all", label: "All" },
 ];
-
-function useDebounced<T>(value: T, ms: number): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebounced(value), ms);
-    return () => window.clearTimeout(timer);
-  }, [value, ms]);
-  return debounced;
-}
 
 /** Their cards' value as it stands: estimated, approved or final (a local pickup trade's: at the meetup). */
 function theirValue(t: StaffTradeSummary): { cents: number; stage: string } | null {

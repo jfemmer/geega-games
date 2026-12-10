@@ -4,6 +4,7 @@ import { getSupabaseAdmin } from "../_lib/supabaseAdmin.js";
 import { logAdminAction } from "../_lib/auditLog.js";
 import { HttpError, methodNotAllowed, readJsonBody, sendJson } from "../_lib/http.js";
 import { runMarketIntel, supabaseBlob, supabaseMiDb, type MiRunOutcome } from "../_lib/marketIntel.js";
+import { readReview, reviewDates } from "../_lib/marketIntelReview.js";
 import {
   accuracyView,
   inventoryView,
@@ -12,19 +13,34 @@ import {
   predictionDetailView,
   predictionsView,
   resultsView,
+  reviewView,
   settingsView,
   trendsView,
   type MiCtx,
 } from "../_lib/marketIntelViews.js";
-import { miSettingsFromRow, miSettingsToRow, modelTermsChanged, validateMiSettings } from "../../src/admin/utils/marketIntel.js";
+import {
+  miSettingsFromRow,
+  miSettingsToRow,
+  modelTermsChanged,
+  normalizeTuning,
+  parseAdoptedTuning,
+  tuningKey,
+  validateMiSettings,
+  type AdoptedTuning,
+} from "../../src/admin/utils/marketIntel.js";
 
 // /api/admin/market-intel — the admin Market Intelligence pages. OWNER ONLY
 // (role "admin"): other staff get 403, like the other owner-only actions.
 //
-//   GET  ?view=overview|predictions|trends|results|inventory|portfolio|accuracy|settings
+//   GET  ?view=overview|predictions|trends|results|inventory|portfolio|accuracy|review|settings
 //        ?view=prediction&id=<id>   one prediction's full record
+//        ?view=review&date=<day>    a past Daily Review
 //   PUT  { settings }              -> settings view (model terms apply from the next run)
 //   POST { action: "run" }         -> runs today's job now (a finished day is not re-run)
+//   POST { action: "adopt", variant, date }
+//                                  -> starts using the latest Daily Review's proven
+//                                     suggestion (only that one) from the next run
+//   POST { action: "reset_model" } -> back to the original weights from the next run
 //
 // All of it is read through service-role-only database functions and the
 // private report file; nothing here is reachable by customers or the public
@@ -33,7 +49,7 @@ import { miSettingsFromRow, miSettingsToRow, modelTermsChanged, validateMiSettin
 // "Run now" runs the whole daily job inside this request.
 export const config = { maxDuration: 120 };
 
-const VIEWS = ["overview", "predictions", "trends", "results", "inventory", "portfolio", "accuracy", "settings", "prediction"] as const;
+const VIEWS = ["overview", "predictions", "trends", "results", "inventory", "portfolio", "accuracy", "review", "settings", "prediction"] as const;
 type View = (typeof VIEWS)[number];
 
 export function miContext(): MiCtx {
@@ -73,6 +89,8 @@ async function readView(ctx: MiCtx, view: View, query: VercelRequest["query"]): 
       return portfolioView(ctx, q);
     case "accuracy":
       return accuracyView(ctx);
+    case "review":
+      return reviewView(ctx, q);
     case "settings":
       return settingsView(ctx);
     case "prediction": {
@@ -113,12 +131,55 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         resourceType: "mi_settings",
         resourceId: "store",
         before: { ...before },
-        after: { ...parsed.settings, newModelVersion: modelTermsChanged(before, parsed.settings) },
+        // The form never changes the model's weights.
+        after: { ...parsed.settings, modelTuning: before.modelTuning, newModelVersion: modelTermsChanged(before, parsed.settings) },
       });
       return sendJson(res, 200, await settingsView(ctx));
     }
 
     // POST
+    if (body.action === "adopt" || body.action === "reset_model") {
+      const before = miSettingsFromRow(await ctx.db.rpc<Record<string, unknown>>("mi_get_settings", {}));
+      let next: AdoptedTuning | null = null;
+      if (body.action === "adopt") {
+        // Only the latest review's proven suggestion, exactly as the review worked it out.
+        const latest = (await reviewDates(ctx.blob)).at(-1);
+        if (!latest || body.date !== latest) throw new HttpError(409, "There's a newer Daily Review. Reload the page and check it first.");
+        const report = await readReview(ctx.blob, latest);
+        const s = report?.suggestion;
+        if (!s || s.variant !== body.variant) throw new HttpError(409, "That change isn't a proven suggestion in the latest Daily Review.");
+        next = {
+          tuning: normalizeTuning(s.tuning),
+          variant: s.variant,
+          label: s.label,
+          adoptedAt: new Date().toISOString(),
+          reviewDate: latest,
+          evidence: { horizon: s.horizon, days: s.days, picks: s.picks, hits: s.hits, currentPicks: s.currentPicks, currentHits: s.currentHits, pValue: s.pValue },
+        };
+      } else if (!before.modelTuning) {
+        throw new HttpError(409, "The model already uses its original weights.");
+      }
+      const saved = await ctx.db.rpc<Record<string, unknown>>("mi_save_settings", { model_weights: next, updated_by: staff.userId });
+      const savedTuning = parseAdoptedTuning(saved?.model_weights);
+      const ok = next ? savedTuning != null && tuningKey(savedTuning.tuning) === tuningKey(next.tuning) : savedTuning == null;
+      if (!ok) throw new HttpError(503, "The database needs an update before the model can be changed. Nothing was changed.");
+      await logAdminAction(getSupabaseAdmin(), staff, {
+        action: next ? "market_intel.model_adopted" : "market_intel.model_reset",
+        resourceType: "mi_settings",
+        resourceId: "store",
+        before: { modelTuning: before.modelTuning },
+        after: { modelTuning: next },
+      });
+      return sendJson(res, 200, {
+        outcome: {
+          status: "completed",
+          message: next
+            ? `From the next run, the model uses: ${next.label.toLowerCase()}. Predictions already recorded keep their version.`
+            : "From the next run, the model uses its original weights. Predictions already recorded keep their version.",
+        },
+        ...(await settingsView(ctx)),
+      });
+    }
     if (body.action !== "run") throw new HttpError(400, "Unknown action.");
     let outcome: MiRunOutcome;
     try {

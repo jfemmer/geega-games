@@ -21,13 +21,18 @@ import { buildInventory, groupOwned, lowestVerified, type InventoryLine } from "
 import {
   DEFAULT_MI_SETTINGS,
   addDaysIso,
+  changeSincePct,
   compareRates,
   estimatedProfitCents,
+  formatChangePct,
+  isMiResultSort,
   maxBuyCents,
   miSubsectionOf,
   netSaleCents,
   suggestAction,
+  targetProgress,
   validateMiSettings,
+  windowDay,
   type MiPrediction,
 } from "../src/admin/utils/marketIntel";
 import type { Prices } from "../api/_lib/priceWatchCompare";
@@ -423,5 +428,37 @@ describe("trimming the history", () => {
     expect(historyPrice(t, 1, 2, 2)).toBe(7);
     expect(decodeHistory(encodeHistory(t)).dates).toHaveLength(4);
     expect(trimHistory(h, 10)).toBe(h);
+  });
+});
+
+describe("reading a prediction's progress (Prediction Results)", () => {
+  it("measures the change since the prediction and the way to the target", () => {
+    expect(changeSincePct(842, 871)).toBeCloseTo(3.44, 2);
+    expect(changeSincePct(842, null)).toBeNull();
+    expect(changeSincePct(0, 100)).toBeNull();
+    // Predicted $8.42, target $10.11.
+    expect(targetProgress(842, 1011, 842)).toBe(0);
+    expect(targetProgress(842, 1011, 800)).toBe(0); // below the predicted price: empty, not negative
+    expect(targetProgress(842, 1011, 926)).toBeCloseTo(0.497, 3);
+    expect(targetProgress(842, 1011, 1200)).toBe(1);
+    expect(targetProgress(842, 842, 900)).toBeNull();
+  });
+
+  it("counts the day in the window, and when it has closed", () => {
+    expect(windowDay("2026-12-09", "2026-12-09", 30)).toEqual({ day: 0, closed: false });
+    expect(windowDay("2026-12-09", "2026-12-10", 30)).toEqual({ day: 1, closed: false });
+    expect(windowDay("2026-11-09", "2026-12-09", 30)).toEqual({ day: 30, closed: true });
+    expect(windowDay("2026-10-01", "2026-12-09", 30)).toEqual({ day: 30, closed: true });
+    expect(windowDay("2026-12-09", null, 30)).toBeNull();
+  });
+
+  it("knows its sort orders, and signs a change by what's shown", () => {
+    expect(isMiResultSort("gain")).toBe(true);
+    expect(isMiResultSort("drop table")).toBe(false);
+    expect(isMiResultSort(undefined)).toBe(false);
+    expect(formatChangePct(-0.2, 0)).toBe("0%");
+    expect(formatChangePct(-0.6, 0)).toBe("−1%");
+    expect(formatChangePct(-0.04)).toBe("0.0%");
+    expect(formatChangePct(7.2)).toBe("+7.2%");
   });
 });

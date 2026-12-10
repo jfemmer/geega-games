@@ -2,7 +2,7 @@ import { Modal } from "../../components/ui/Modal";
 import { ErrorState, TableSkeleton } from "../../components/ui/States";
 import { SELL_REASON_LABELS, STRATEGY_LABELS, addDaysIso, type MiSellReason } from "../../utils/marketIntel";
 import { useMiView, type PredictionDetail } from "./miApi";
-import { Checkpoints, OutcomeBadge, Pnl, PredictionCard, StageBadge, StrategyBadge } from "./MiBits";
+import { CheckpointTable, OutcomeBadge, Pnl, PredictionCard, StageBadge, StrategyBadge } from "./MiBits";
 import { day, money } from "./miFormat";
 
 // One prediction's permanent record: what was claimed and when, why the model
@@ -106,7 +106,7 @@ function Detail({ id }: { id: number }) {
       </dl>
 
       <h3 className="gg-mi-h3">Checkpoints</h3>
-      <Checkpoints p={p} />
+      <CheckpointTable p={p} />
       {data.path && <Sparkline start={data.path.start_date} cents={data.path.market_cents} entry={p.entryCents} target={p.targetCents} />}
 
       <h3 className="gg-mi-h3">Simulated trade</h3>
