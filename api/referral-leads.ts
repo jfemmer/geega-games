@@ -5,6 +5,7 @@ import { normalizeEmail } from "./_lib/tokens.js";
 import { checkRateLimit, getClientIp } from "./_lib/rateLimit.js";
 import { isValidDraftId, listDraftPhotos } from "./_lib/sell.js";
 import {
+  addPhotosPath,
   sendReferralLeadAdminNotification,
   sendReferralLeadConfirmation,
 } from "./_lib/referralLeadEmails.js";
@@ -27,6 +28,10 @@ import type { Database } from "../src/types/database.js";
 // doesn't buy these itself: it stores the lead, tells staff, and sends the
 // seller a receipt; staff then send it to one partner store from the admin
 // (api/admin/partner-referrals).
+//
+// The response carries the lead's add-photos link (addPhotosUrl, a path) so
+// the thank-you message can offer it; only the seller's browser gets it here,
+// and their confirmation email has the same link.
 //
 // Trust boundaries (same as /api/sell/submit):
 //   - no anon INSERT policy exists on referral_leads — every write is here,
@@ -205,7 +210,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       console.error("[/api/referral-leads] confirmation email failed:", err, "lead:", lead.id);
     }
 
-    return sendJson(res, 200, { ok: true, referenceNumber: lead.reference_number });
+    return sendJson(res, 200, {
+      ok: true,
+      referenceNumber: lead.reference_number,
+      addPhotosUrl: addPhotosPath(lead.id),
+    });
   } catch (err) {
     const status = err instanceof HttpError ? err.status : 500;
     const message = err instanceof HttpError ? err.message : "Unexpected server error.";

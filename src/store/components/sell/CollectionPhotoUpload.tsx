@@ -5,6 +5,11 @@ import type { SellPhoto } from "../../lib/sellTypes";
 // mobile camera/gallery picker. Each photo uploads directly to private
 // Supabase Storage via a signed URL (see sellApi.uploadSellPhoto); this
 // component only manages the client-side selection/preview/retry UI.
+//
+// Optional: `inputId` names the hidden file input, so a button elsewhere can
+// open the picker (the partner request form's "no photos yet" nudge), and
+// `maxPhotos` lowers the limit (the add-photos page, for a request that
+// already has some).
 
 export const MAX_PHOTOS = 30;
 export const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
@@ -15,25 +20,30 @@ export function CollectionPhotoUpload({
   onFilesSelected,
   onRemove,
   onRetry,
+  inputId,
+  maxPhotos = MAX_PHOTOS,
 }: {
   photos: SellPhoto[];
   onFilesSelected: (files: File[]) => void;
   onRemove: (localId: string) => void;
   onRetry: (localId: string) => void;
+  inputId?: string;
+  maxPhotos?: number;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
-  const atLimit = photos.length >= MAX_PHOTOS;
+  const atLimit = photos.length >= maxPhotos;
 
   function pickFiles(files: File[]) {
     if (files.length === 0) return;
-    onFilesSelected(files.slice(0, Math.max(0, MAX_PHOTOS - photos.length)));
+    onFilesSelected(files.slice(0, Math.max(0, maxPhotos - photos.length)));
   }
 
   return (
     <div className="gg-sellphotos">
       <input
         ref={inputRef}
+        id={inputId}
         type="file"
         accept={ACCEPTED_TYPES.join(",")}
         multiple
@@ -70,12 +80,12 @@ export function CollectionPhotoUpload({
       >
         <p>
           {atLimit
-            ? `You've added the maximum of ${MAX_PHOTOS} photos.`
+            ? `You've added the maximum of ${maxPhotos} photo${maxPhotos === 1 ? "" : "s"}.`
             : "Drag photos here, or tap to choose from your camera or gallery."}
         </p>
         {!atLimit && (
           <p className="gg-card-meta">
-            JPEG, PNG, WEBP, or HEIC · up to 15 MB each · up to {MAX_PHOTOS} photos
+            JPEG, PNG, WEBP, or HEIC · up to 15 MB each · up to {maxPhotos} photo{maxPhotos === 1 ? "" : "s"}
           </p>
         )}
       </div>

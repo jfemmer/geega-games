@@ -32,6 +32,9 @@ export const APP_SHELL_ROUTES = [
   "/trade",
   "/consign/sign",
   "/partner-agreement",
+  // 2026-12-11: a seller adds photos to a partner request (link in their
+  // confirmation email; src/store/pages/AddPhotosPage.tsx).
+  "/add-photos",
   "/trade-cards",
   "/shop/picks",
   "/kiosk",

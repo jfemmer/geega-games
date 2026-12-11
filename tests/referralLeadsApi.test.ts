@@ -79,6 +79,7 @@ vi.mock("../api/_lib/supabaseAdmin.js", () => ({
 
 const emailCalls: { admin: string[]; confirmation: string[] } = { admin: [], confirmation: [] };
 vi.mock("../api/_lib/referralLeadEmails.js", () => ({
+  addPhotosPath: (id: string) => `/add-photos?r=${id}&t=signed`,
   sendReferralLeadAdminNotification: vi.fn(async (id: string) => {
     emailCalls.admin.push(id);
     return { status: "sent" };
@@ -149,7 +150,12 @@ describe("POST /api/referral-leads", () => {
   it("saves a valid lead, records consent, and sends both emails", async () => {
     const res = await invoke(valid);
     expect(res.statusCode).toBe(200);
-    expect(res.body).toEqual({ ok: true, referenceNumber: "GG-R-100001" });
+    // The seller's own add-photos link, for the thank-you message.
+    expect(res.body).toEqual({
+      ok: true,
+      referenceNumber: "GG-R-100001",
+      addPhotosUrl: "/add-photos?r=lead-1&t=signed",
+    });
     expect(state.inserted).toMatchObject({
       categories: ["pokemon"],
       description: valid.description,

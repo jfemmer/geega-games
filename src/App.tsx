@@ -17,6 +17,7 @@ import { Suspense, type ReactElement } from "react";
 import { lazyPage, type LazyPage } from "./store/lib/lazyPage";
 import { FOR_STORES_PATH, REFERRAL_PARTNERS_PATH, SELL_HUB_PATH } from "./store/lib/partnerTypes";
 import { REFERRAL_PAGES } from "./seo/referralPages";
+import { ADD_PHOTOS_PATH } from "./store/lib/referralTypes";
 import { ST_LOUIS_PATH } from "./seo/sellAreas";
 import { BULK_CALCULATOR_PATH, BULK_PATH } from "./store/lib/bulkBuying";
 import { TRADE_PATH } from "./store/lib/trades";
@@ -167,6 +168,10 @@ const PartnerAgreementPage = lazyPage(
   () => import("./store/pages/PartnerAgreementPage"),
   "src/store/pages/PartnerAgreementPage.tsx",
 );
+const AddPhotosPage = lazyPage(
+  () => import("./store/pages/AddPhotosPage"),
+  "src/store/pages/AddPhotosPage.tsx",
+);
 const ConsignSignPage = lazyPage(
   () => import("./store/pages/ConsignSignPage"),
   "src/store/pages/ConsignSignPage.tsx",
@@ -216,6 +221,7 @@ const ALL_PAGES: LazyPage<never>[] = [
   YardSalePage,
   ConsignSignPage,
   PartnerAgreementPage,
+  AddPhotosPage,
   CubeChecklistSharePage,
   TournamentPage,
 ] as LazyPage<never>[];
@@ -242,6 +248,7 @@ function routeFor(path: string): ReactElement {
   if (path === TRADE_PATH) return <TradeSummaryPage />;
   if (path === "/consign/sign") return <ConsignSignPage />;
   if (path === "/partner-agreement") return <PartnerAgreementPage />;
+  if (path === ADD_PHOTOS_PATH) return <AddPhotosPage />;
   if (path === TRADE_CENTER_PATH) return <TradeCardsPage />;
   if (path === TRADE_IN_PATH) return <TradeInPage />;
   if (path === "/sell") return <SellPage />;

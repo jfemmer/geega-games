@@ -27,8 +27,13 @@ import { ServerEnv } from "./env.js";
 // "yard_sale" tokens sign a yard sale pickup list id: the shopper's phone
 // gets one with its pickup number and uses it to show the list and add more
 // cards (api/yard-sale.ts). They can't be claimed by an account.
+//
+// "partner_lead" tokens sign a partner lead (referral_leads) id: the link in
+// the seller's thank-you message and confirmation email carries one, and it
+// lets them add photos to that request (api/referral-lead-photos.ts) and
+// nothing else. They can't be claimed by an account.
 
-export type GuestRecordKind = "order" | "sell" | "checkin" | "sorting" | "yard_sale";
+export type GuestRecordKind = "order" | "sell" | "checkin" | "sorting" | "yard_sale" | "partner_lead";
 
 const ID_RE = /^[0-9a-f-]{36}$/i;
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
