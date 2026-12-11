@@ -88,7 +88,14 @@ describe("order confirmation next steps", () => {
     const pwe = orderNextSteps({ channel: "online", shippingMethod: "pwe" }) ?? "";
     expect(pwe).toContain("no tracking");
     expect(pwe).toContain("check in");
-    expect(orderNextSteps({ channel: "online", shippingMethod: null })).toContain("as your order moves along");
+    // No channel to go on: the general promise.
+    expect(orderNextSteps({ shippingMethod: null })).toContain("as your order moves along");
+  });
+
+  it("promises a pickup, not a shipment, for a local pickup order (online, nothing ships)", () => {
+    const next = orderNextSteps({ channel: "online", shippingMethod: null }) ?? "";
+    expect(next).toContain("set aside for local pickup");
+    expect(next).not.toMatch(/ships|tracking/);
   });
 
   it("says nothing about shipping for an in-person sale", () => {
@@ -108,6 +115,11 @@ describe("order confirmation shipping line", () => {
 
   it("keeps $0.00 for an in-person sale, which doesn't ship", () => {
     expect(shippingText({ shippingCents: 0, shippingMethod: null })).toBe("$0.00");
+    expect(shippingText({ shippingCents: 0, shippingMethod: null, channel: "pos" })).toBe("$0.00");
+  });
+
+  it("says there's no shipping on a local pickup order", () => {
+    expect(shippingText({ shippingCents: 0, shippingMethod: null, channel: "online" })).toBe("None (local pickup)");
   });
 });
 

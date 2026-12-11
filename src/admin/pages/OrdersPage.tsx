@@ -65,8 +65,10 @@ import {
   type PullSort,
 } from "../components/orders/orderSorts";
 import type { Order, OrderQuery, OrderStatus } from "../types";
+import { PICKUP_PAYMENT_LABELS, isLocalPickupOrder, type PickupPaymentMethod } from "../utils/localPickup";
 
 type TabKey =
+  | "awaiting_payment"
   | "needs_packing"
   | "packing"
   | "ready_to_ship"
@@ -76,6 +78,7 @@ type TabKey =
   | "all";
 
 const TAB_TO_STATUS: Record<TabKey, OrderQuery["status"]> = {
+  awaiting_payment: "awaiting_payment",
   needs_packing: "needs_packing",
   packing: "packing",
   ready_to_ship: "ready_to_ship",
@@ -178,6 +181,11 @@ export function OrdersPage({
   }, [query]);
 
   const tabs = [
+    // Local pickup orders waiting on an in-person payment. Only shown while
+    // there are some (or while it's the open tab).
+    ...((counts.awaiting_payment ?? 0) > 0 || tab === "awaiting_payment"
+      ? [{ key: "awaiting_payment", label: "Awaiting payment", count: counts.awaiting_payment }]
+      : []),
     { key: "needs_packing", label: "Needs packing", count: counts.needs_packing },
     { key: "packing", label: "Packing", count: counts.packing },
     { key: "ready_to_ship", label: "Ready to ship", count: counts.ready_to_ship },
@@ -223,7 +231,13 @@ export function OrdersPage({
       header: "Ship",
       secondary: true,
       render: (o) =>
-        o.shippingMethod === "pwe" ? "Envelope" : o.shippingMethod === "tracked" ? "Tracked" : "—",
+        o.shippingMethod === "pwe"
+          ? "Envelope"
+          : o.shippingMethod === "tracked"
+            ? "Tracked"
+            : isLocalPickupOrder(o)
+              ? "Pickup"
+              : "—",
     },
     {
       key: "total",
@@ -319,14 +333,18 @@ export function OrdersPage({
             title={
               tab === "needs_packing"
                 ? "Nothing to pack"
-                : search.trim()
-                  ? "No matching orders"
-                  : "No orders here"
+                : tab === "awaiting_payment"
+                  ? "No pickup orders waiting"
+                  : search.trim()
+                    ? "No matching orders"
+                    : "No orders here"
             }
             message={
               tab === "needs_packing"
                 ? "Paid orders will appear here the moment they arrive."
-                : "Try another tab or search."
+                : tab === "awaiting_payment"
+                  ? "Local pickup orders wait here until you mark them paid."
+                  : "Try another tab or search."
             }
           />
         ) : (
@@ -373,7 +391,9 @@ export function OrdersPage({
         title="Cancel this order?"
         message={
           cancelTarget
-            ? `${cancelTarget.orderNumber} will be marked cancelled and the customer emailed that it was. Refunds aren't automatic: issue it in Stripe or PayPal.`
+            ? cancelTarget.paymentStatus === "unpaid" && cancelTarget.status === "pending_payment"
+              ? `${cancelTarget.orderNumber} will be cancelled, its cards go back on sale, and the customer is emailed that it was. Nothing was paid, so there's nothing to refund.`
+              : `${cancelTarget.orderNumber} will be marked cancelled and the customer emailed that it was. Refunds aren't automatic: issue it in Stripe or PayPal.`
             : ""
         }
         confirmLabel="Cancel order"
@@ -432,6 +452,8 @@ function OrderDetail({
   // the way; both remembered on this device.
   const [pullSort, setPullSort] = useState<PullSort>(() => loadPullSort());
   const [hidePacked, setHidePacked] = useState<boolean>(() => loadHidePacked());
+  // The in-person payment being confirmed for a local pickup order.
+  const [payWith, setPayWith] = useState<PickupPaymentMethod | null>(null);
 
   useEffect(() => {
     setNote(order?.internalNotes ?? "");
@@ -444,9 +466,14 @@ function OrderDetail({
 
   const packedCount = order.items.filter((i) => i.packed).length;
   const allPacked = packedCount === order.items.length;
+  // Local pickup: paid in person, then handed over; it never ships.
+  const pickup = isLocalPickupOrder(order);
+  const awaitingPickupPayment = pickup && order.status === "pending_payment" && order.paymentStatus === "unpaid";
+  const canPickUp =
+    pickup && order.paymentStatus === "paid" && ["paid", "packing", "ready_to_ship"].includes(order.status);
   const canStartPacking = order.status === "paid";
   const canReady = order.status === "packing" && allPacked;
-  const canShip = order.status === "ready_to_ship";
+  const canShip = !pickup && order.status === "ready_to_ship";
   const isClosed = ["shipped", "delivered", "cancelled", "refunded"].includes(
     order.status,
   );
@@ -487,6 +514,33 @@ function OrderDetail({
     }
   }
 
+  async function recordPickupPayment(paymentMethod: PickupPaymentMethod) {
+    if (!order) return;
+    try {
+      await orderRepository.markPickupPaid(order.id, paymentMethod);
+      toast.success(`${order.orderNumber} marked paid (${PICKUP_PAYMENT_LABELS[paymentMethod]}). The customer's receipt is on its way.`);
+      setPayWith(null);
+      onChanged();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't record the payment.");
+    }
+  }
+
+  async function handOver() {
+    if (!order) return;
+    setBusy(true);
+    try {
+      await orderRepository.markPickedUp(order.id);
+      toast.success(`${order.orderNumber} picked up.`);
+      void bizTimer.refresh(); // handing it over may end the owner's packing timer
+      onChanged();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't mark it picked up.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function saveNote() {
     if (!order) return;
     await orderRepository.addNote(order.id, note.trim());
@@ -517,9 +571,19 @@ function OrderDetail({
               Cancel order
             </Button>
           )}
+          {awaitingPickupPayment && (
+            <>
+              <Button variant="primary" icon="dollar" disabled={busy} onClick={() => setPayWith("venmo")}>
+                Paid by Venmo
+              </Button>
+              <Button variant="secondary" icon="dollar" disabled={busy} onClick={() => setPayWith("cash")}>
+                Paid in cash
+              </Button>
+            </>
+          )}
           {canStartPacking && (
             <Button
-              variant="primary"
+              variant={pickup ? "secondary" : "primary"}
               icon="package"
               loading={busy}
               onClick={() => setStatus("packing", "Started packing.")}
@@ -534,12 +598,19 @@ function OrderDetail({
               loading={busy}
               disabled={!canReady}
               onClick={() =>
-                setStatus("ready_to_ship", "Marked ready to ship.")
+                setStatus("ready_to_ship", pickup ? "Marked ready for pickup." : "Marked ready to ship.")
               }
             >
               {allPacked
-                ? "Mark ready to ship"
+                ? pickup
+                  ? "Mark ready for pickup"
+                  : "Mark ready to ship"
                 : `Pack all items (${packedCount}/${order.items.length})`}
+            </Button>
+          )}
+          {canPickUp && (
+            <Button variant="primary" icon="checkCircle" loading={busy} onClick={handOver}>
+              Mark picked up
             </Button>
           )}
           {(canPrintEnvelope || canPrintPostage) && (
@@ -697,9 +768,17 @@ function OrderDetail({
                 </ul>
               </div>
             ))}
+            {awaitingPickupPayment && (
+              <p className="gg-muted gg-orderdetail__hint">
+                Local pickup, waiting for payment. These cards are held for the customer until you mark
+                the order paid (Venmo or cash) or cancel it.
+              </p>
+            )}
             {order.status === "paid" && (
               <p className="gg-muted gg-orderdetail__hint">
-                Start packing to enable the checklist.
+                {pickup
+                  ? "Start packing to use the checklist while you pull the cards, or mark it picked up when you hand them over."
+                  : "Start packing to enable the checklist."}
               </p>
             )}
 
@@ -777,27 +856,36 @@ function OrderDetail({
                   {order.customerEmail}
                 </a>
               </p>
-              <h4 className="gg-orderdetail__h4">Ship to</h4>
-              <address className="gg-address">
-                {order.shipRecipient}
-                <br />
-                {order.shipLine1}
-                {order.shipLine2 && (
-                  <>
+              {pickup ? (
+                <>
+                  <h4 className="gg-orderdetail__h4">Delivery</h4>
+                  <p>Local pickup &mdash; paid in person (Venmo or cash). Nothing ships.</p>
+                </>
+              ) : (
+                <>
+                  <h4 className="gg-orderdetail__h4">Ship to</h4>
+                  <address className="gg-address">
+                    {order.shipRecipient}
                     <br />
-                    {order.shipLine2}
-                  </>
-                )}
-                <br />
-                {order.shipCity}, {order.shipState} {order.shipPostalCode}
-                <br />
-                {order.shipCountry}
-              </address>
-              <p className="gg-muted">
-                {order.shippingMethod
-                  ? (SHIPPING_METHOD_LABELS[order.shippingMethod] ?? order.shippingMethod)
-                  : "No shipping (in person)"}
-              </p>
+                    {order.shipLine1}
+                    {order.shipLine2 && (
+                      <>
+                        <br />
+                        {order.shipLine2}
+                      </>
+                    )}
+                    <br />
+                    {order.shipCity}, {order.shipState} {order.shipPostalCode}
+                    <br />
+                    {order.shipCountry}
+                  </address>
+                  <p className="gg-muted">
+                    {order.shippingMethod
+                      ? (SHIPPING_METHOD_LABELS[order.shippingMethod] ?? order.shippingMethod)
+                      : "No shipping (in person)"}
+                  </p>
+                </>
+              )}
               {order.trackingNumber && (
                 <p className="gg-orderdetail__tracking">
                   <Icon name="truck" size={15} /> {order.carrier} ·{" "}
@@ -872,6 +960,14 @@ function OrderDetail({
           </aside>
         </div>
       </div>
+      <ConfirmDialog
+        open={payWith !== null}
+        title={payWith === "cash" ? "Record a cash payment?" : "Record a Venmo payment?"}
+        message={`Only once the money is in hand: ${formatCents(order.amountDueCents ?? order.totalCents)} for ${order.orderNumber}. The order moves to Needs packing, its cards stay sold, and the customer is emailed their receipt.`}
+        confirmLabel={payWith === "cash" ? "Paid in cash" : "Paid by Venmo"}
+        onConfirm={() => (payWith ? recordPickupPayment(payWith) : undefined)}
+        onCancel={() => setPayWith(null)}
+      />
     </Modal>
   );
 }

@@ -37,6 +37,7 @@ import type {
   ShippingCarrier,
 } from "../types";
 import type { OrderRepository } from "./types";
+import type { PickupPaymentMethod } from "../utils/localPickup";
 
 type OrderRowDb = Database["public"]["Tables"]["orders"]["Row"];
 type OrderItemRowDb = Database["public"]["Tables"]["order_items"]["Row"] & {
@@ -189,6 +190,7 @@ function mapOrder(
     shippingCents: o.shipping_cents,
     taxCents: o.tax_cents,
     totalCents: o.total_cents,
+    amountDueCents: o.amount_due_cents,
     internalNotes: o.internal_notes,
     timeline: buildTimeline(o),
     emails,
@@ -256,7 +258,12 @@ export const supabaseOrderRepository: OrderRepository = {
 
     let q = supabase.from("orders").select(ORDER_SELECT);
     if (status === "needs_packing") q = q.eq("status", "paid");
-    else if (status !== "all") q = q.eq("status", status as OrderStatus);
+    else if (status === "awaiting_payment") {
+      // Local pickup orders waiting for an in-person payment (online, no
+      // shipping method). Card checkouts in progress aren't listed: they
+      // pay themselves or expire within 30 minutes.
+      q = q.eq("status", "pending_payment").eq("channel", "online").is("shipping_method", null);
+    } else if (status !== "all") q = q.eq("status", status as OrderStatus);
 
     // Search runs server-side (not a fetch-500-then-filter-in-JS pass) so an
     // order outside the current status filter's most recent 500 is still
@@ -372,6 +379,26 @@ export const supabaseOrderRepository: OrderRepository = {
     return fresh;
   },
 
+  async markPickupPaid(orderId: string, paymentMethod: PickupPaymentMethod): Promise<Order> {
+    await adminFetch("/api/admin?resource=orders&action=mark-paid", {
+      method: "POST",
+      body: { orderId, paymentMethod },
+    });
+    const fresh = await supabaseOrderRepository.get(orderId);
+    if (!fresh) throw new Error("Order not found after update.");
+    return fresh;
+  },
+
+  async markPickedUp(orderId: string): Promise<Order> {
+    await adminFetch("/api/admin?resource=orders&action=picked-up", {
+      method: "POST",
+      body: { orderId },
+    });
+    const fresh = await supabaseOrderRepository.get(orderId);
+    if (!fresh) throw new Error("Order not found after update.");
+    return fresh;
+  },
+
   async shippingSetup(): Promise<{ easypostConnected: boolean }> {
     const body = await adminFetch<{ easypostConnected?: boolean }>(
       "/api/admin?resource=orders&action=shipping-setup",
@@ -388,6 +415,16 @@ export const supabaseOrderRepository: OrderRepository = {
       if (error) throw new Error(error.message);
       return count ?? 0;
     };
+    const countAwaitingPickupPayment = async () => {
+      const { count, error } = await supabase
+        .from("orders")
+        .select("id", { count: "exact", head: true })
+        .eq("status", "pending_payment")
+        .eq("channel", "online")
+        .is("shipping_method", null);
+      if (error) throw new Error(error.message);
+      return count ?? 0;
+    };
     const countAll = async () => {
       const { count, error } = await supabase
         .from("orders")
@@ -396,8 +433,9 @@ export const supabaseOrderRepository: OrderRepository = {
       return count ?? 0;
     };
 
-    const [paid, packing, readyToShip, shipped, delivered, cancelled, refunded, all] =
+    const [awaitingPayment, paid, packing, readyToShip, shipped, delivered, cancelled, refunded, all] =
       await Promise.all([
+        countAwaitingPickupPayment(),
         countByStatus("paid"),
         countByStatus("packing"),
         countByStatus("ready_to_ship"),
@@ -409,6 +447,7 @@ export const supabaseOrderRepository: OrderRepository = {
       ]);
 
     return {
+      awaiting_payment: awaitingPayment,
       needs_packing: paid,
       packing,
       ready_to_ship: readyToShip,

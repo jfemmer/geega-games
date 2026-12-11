@@ -45,6 +45,7 @@ vi.mock("../api/_lib/supabaseAdmin.js", () => ({
         select: () => q,
         eq: (c: string, v: unknown) => (state.filters.push([c, v]), q),
         lt: (c: string, v: unknown) => (state.filters.push([c, v]), q),
+        not: (c: string, op: string, v: unknown) => (state.filters.push([`not.${c}.${op}`, v]), q),
         order: () => q,
         limit: () => q,
         then: (r: (v: unknown) => void) => r({ data: state.holds, error: null }),
@@ -112,6 +113,18 @@ describe("releaseHold", () => {
     expect(state.cancelOrderCalls).toEqual([{ id: "o-test", reason: "x" }]);
   });
 
+  it("never touches a customer's local pickup orders when they check out again", async () => {
+    state.holds = [{ id: "a", payment_reference: null }];
+    const { releaseUserHolds } = await import("../api/_lib/checkoutHolds.ts");
+    await releaseUserHolds("user-1");
+    expect(state.filters).toEqual(
+      expect.arrayContaining([
+        ["user_id", "user-1"],
+        ["not.shipping_method.is", null],
+      ]),
+    );
+  });
+
   it("releases directly when Stripe isn't configured", async () => {
     delete process.env.STRIPE_SECRET_KEY;
     const { releaseHold } = await import("../api/_lib/checkoutHolds.ts");
@@ -137,6 +150,9 @@ describe("expireStaleHolds", () => {
         ["channel", "online"],
         ["status", "pending_payment"],
         ["payment_status", "unpaid"],
+        // Local pickup orders (no shipping method) wait for an in-person
+        // payment; they never expire like a checkout hold.
+        ["not.shipping_method.is", null],
       ]),
     );
     const cutoff = Date.parse(state.filters.find(([c]) => c === "created_at")![1] as string);

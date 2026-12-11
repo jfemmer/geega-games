@@ -64,6 +64,7 @@ import type {
   UserRepository,
 } from "./types";
 import { mockScryfallRepository } from "./scryfall.mock";
+import { PICKUP_PAYMENT_LABELS, isLocalPickupOrder } from "../utils/localPickup";
 import { __resetScanState } from "./scan.mock";
 
 /**
@@ -508,7 +509,9 @@ export const mockOrderRepository: OrderRepository = {
         (o.customerEmail ?? "").toLowerCase().includes(q);
       let matchesStatus = true;
       if (status === "needs_packing") matchesStatus = o.status === "paid";
-      else if (status !== "all") matchesStatus = o.status === status;
+      else if (status === "awaiting_payment") {
+        matchesStatus = o.status === "pending_payment" && isLocalPickupOrder(o);
+      } else if (status !== "all") matchesStatus = o.status === status;
       return matchesSearch && matchesStatus;
     });
 
@@ -667,11 +670,49 @@ export const mockOrderRepository: OrderRepository = {
     return delay(orders.find((o) => o.id === orderId)!, 250);
   },
 
+  async markPickupPaid(orderId, paymentMethod) {
+    const at = new Date().toISOString();
+    const target = orders.find((o) => o.id === orderId);
+    if (!target || !isLocalPickupOrder(target)) throw new Error("That isn't a local pickup order.");
+    if (target.paymentStatus === "paid") throw new Error("This order is already paid.");
+    orders = orders.map((o) =>
+      o.id === orderId
+        ? {
+            ...o,
+            status: "paid",
+            paymentStatus: "paid",
+            paymentProvider: "manual",
+            paidAt: at,
+            timeline: [...o.timeline, statusEvent("Paid", `via ${PICKUP_PAYMENT_LABELS[paymentMethod]} (in person)`, "Staff")],
+            emails: [
+              ...o.emails,
+              { id: mockId("em"), emailType: "order_confirmation", toEmail: o.customerEmail ?? "unknown", status: "sent", at },
+            ],
+          }
+        : o,
+    );
+    return delay(orders.find((o) => o.id === orderId)!, 200);
+  },
+
+  async markPickedUp(orderId) {
+    const at = new Date().toISOString();
+    const target = orders.find((o) => o.id === orderId);
+    if (!target || !isLocalPickupOrder(target)) throw new Error("That isn't a local pickup order.");
+    if (target.paymentStatus !== "paid") throw new Error("Mark this order paid before handing it over.");
+    orders = orders.map((o) =>
+      o.id === orderId
+        ? { ...o, status: "delivered", deliveredAt: at, timeline: [...o.timeline, statusEvent("Picked up", null, "Staff")] }
+        : o,
+    );
+    return delay(orders.find((o) => o.id === orderId)!, 200);
+  },
+
   async counts() {
     const by = (s: Order["status"]) =>
       orders.filter((o) => o.status === s).length;
     return delay(
       {
+        awaiting_payment: orders.filter((o) => o.status === "pending_payment" && isLocalPickupOrder(o)).length,
         needs_packing: by("paid"),
         packing: by("packing"),
         ready_to_ship: by("ready_to_ship"),

@@ -2585,6 +2585,8 @@ export type Database = {
       store_settings: {
         Row: {
           id: boolean
+          local_pickup_enabled: boolean
+          local_pickup_note: string
           max_order_lines: number
           orders_paused: boolean
           orders_paused_message: string
@@ -2594,6 +2596,8 @@ export type Database = {
         }
         Insert: {
           id?: boolean
+          local_pickup_enabled?: boolean
+          local_pickup_note?: string
           max_order_lines?: number
           orders_paused?: boolean
           orders_paused_message?: string
@@ -2603,6 +2607,8 @@ export type Database = {
         }
         Update: {
           id?: boolean
+          local_pickup_enabled?: boolean
+          local_pickup_note?: string
           max_order_lines?: number
           orders_paused?: boolean
           orders_paused_message?: string
@@ -7257,6 +7263,24 @@ export type Database = {
           store_credit_used_cents: number
           subtotal_cents: number
           total_cents: number
+        }[]
+      }
+      checkout_create_pickup_order: {
+        Args: { p_store_credit_requested_cents?: number }
+        Returns: {
+          amount_due_cents: number
+          order_id: string
+          shipping_cents: number
+          store_credit_used_cents: number
+          subtotal_cents: number
+          total_cents: number
+        }[]
+      }
+      checkout_pickup_option: {
+        Args: never
+        Returns: {
+          enabled: boolean
+          note: string
         }[]
       }
       commander_organic_synergy: {

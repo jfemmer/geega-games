@@ -174,7 +174,13 @@ export default function TrackOrderPage() {
           <StatusBadge status={order.status} kind="order" />
           <StatusBadge status={order.payment_status} kind="payment" />
           <span className="gg-badge">
-            {!order.shipping_method ? "Picked up in person" : order.shipping_method === "pwe" ? "Plain White Envelope" : "Tracked shipping"}
+            {!order.shipping_method
+              ? order.status === "shipped" || order.status === "delivered"
+                ? "Picked up in person"
+                : "Local pickup"
+              : order.shipping_method === "pwe"
+                ? "Plain White Envelope"
+                : "Tracked shipping"}
           </span>
         </div>
 

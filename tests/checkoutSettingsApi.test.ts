@@ -3,7 +3,8 @@ import { createFakeState, createFakeSupabase, fakeId, fakeResponse, type FakeSta
 
 // GET/PUT /api/admin/checkout-settings: staff set the most different cards
 // one online order may have (store_settings.max_order_lines), see how big
-// signed-in customers' carts are against it, and every change is audited.
+// signed-in customers' carts are against it, switch local pickup on or off
+// with its note for customers, and every change is audited.
 
 let state: FakeState = createFakeState();
 vi.mock("../api/_lib/supabaseAdmin.js", () => ({ getSupabaseAdmin: () => createFakeSupabase(state) }));
@@ -41,7 +42,12 @@ describe("checkout settings", () => {
     const res = await call("GET");
     expect(res.statusCode).toBe(200);
     expect(res.body).toEqual({
-      settings: { maxOrderLines: 500, updatedAt: "2026-11-23T00:00:00.000Z" },
+      settings: {
+        maxOrderLines: 500,
+        updatedAt: "2026-11-23T00:00:00.000Z",
+        // Off until staff switch it on (a row from before the column reads as off).
+        localPickup: { enabled: false, note: "" },
+      },
       carts: { largestLines: 121, overLimit: 0 },
     });
   });
@@ -69,6 +75,44 @@ describe("checkout settings", () => {
     expect(res.statusCode).toBe(400);
     expect(res.body.message).toBe("Enter a whole number from 1 to 1,000.");
     expect(state.tables.store_settings[0].max_order_lines).toBe(500);
+  });
+
+  it("switches local pickup on with a note, audits it, and leaves the order limit alone", async () => {
+    const res = await call("PUT", { localPickup: { enabled: true, note: "  Venmo @geega-games, pick up at the shop  " } });
+    expect(res.statusCode).toBe(200);
+    expect(res.body.settings).toMatchObject({
+      maxOrderLines: 500,
+      localPickup: { enabled: true, note: "Venmo @geega-games, pick up at the shop" },
+    });
+    expect(state.tables.store_settings[0]).toMatchObject({
+      max_order_lines: 500,
+      local_pickup_enabled: true,
+      local_pickup_note: "Venmo @geega-games, pick up at the shop",
+    });
+    expect(state.tables.admin_audit_log).toHaveLength(1);
+    expect(state.tables.admin_audit_log[0]).toMatchObject({
+      action: "store.local_pickup_changed",
+      before: { local_pickup_enabled: false, local_pickup_note: "" },
+      after: { local_pickup_enabled: true, local_pickup_note: "Venmo @geega-games, pick up at the shop" },
+    });
+
+    // Switching it off keeps the note for next time.
+    const off = await call("PUT", { localPickup: { enabled: false } });
+    expect(off.body.settings.localPickup).toEqual({ enabled: false, note: "Venmo @geega-games, pick up at the shop" });
+    expect(state.tables.admin_audit_log).toHaveLength(2);
+  });
+
+  it.each([
+    [{ localPickup: null }, "Local pickup needs an on/off choice and an optional note."],
+    [{ localPickup: { enabled: "yes" } }, "Local pickup needs an on/off choice and an optional note."],
+    [{ localPickup: { enabled: true, note: 5 } }, "Local pickup needs an on/off choice and an optional note."],
+    [{ localPickup: { enabled: true, note: "x".repeat(501) } }, "Keep the pickup note to 500 characters."],
+    [{}, "Nothing to save."],
+  ])("refuses pickup settings %j", async (body, message) => {
+    const res = await call("PUT", body);
+    expect(res.statusCode).toBe(400);
+    expect(res.body.message).toBe(message);
+    expect(state.tables.store_settings[0].local_pickup_enabled).toBeUndefined();
   });
 
   it("still works if the carts can't be counted", async () => {

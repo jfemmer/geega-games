@@ -58,6 +58,7 @@ import type {
   SiteTraffic,
   YardSaleCompleteResult,
 } from "../types";
+import type { PickupPaymentMethod } from "../utils/localPickup";
 
 export interface InventoryRepository {
   list(query: InventoryQuery): Promise<Page<InventoryItem>>;
@@ -349,6 +350,14 @@ export interface OrderRepository {
    */
   shippingSetup(): Promise<{ easypostConnected: boolean }>;
   counts(): Promise<Record<string, number>>;
+  /**
+   * Records the in-person payment (Venmo or cash) for an unpaid local pickup
+   * order: the same mark-paid an online payment runs, then the customer's
+   * receipt. Throws with a UI-safe message for any other order.
+   */
+  markPickupPaid(orderId: string, paymentMethod: PickupPaymentMethod): Promise<Order>;
+  /** Hands a paid local pickup order over: it's delivered. */
+  markPickedUp(orderId: string): Promise<Order>;
 }
 
 export interface CampaignRepository {

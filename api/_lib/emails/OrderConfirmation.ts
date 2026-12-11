@@ -56,9 +56,17 @@ export type OrderEmailData = {
   createAccountUrl?: string | null;
   /** "online" orders ship; an in-person "pos" sale is already in hand. */
   channel?: "online" | "pos" | null;
-  /** Decides what the "What happens next" line promises. */
+  /**
+   * Decides what the "What happens next" line promises. An online order with
+   * none is a local pickup order (paid in person, nothing ships).
+   */
   shippingMethod?: "tracked" | "pwe" | null;
 };
+
+/** An online order that's picked up in person rather than shipped. */
+export function isLocalPickup(d: Pick<OrderEmailData, "channel" | "shippingMethod">): boolean {
+  return d.channel === "online" && !d.shippingMethod;
+}
 
 /**
  * The "What happens next" line, matched to how the order ships — or null for
@@ -74,6 +82,9 @@ export function orderNextSteps(d: Pick<OrderEmailData, "channel" | "shippingMeth
   if (d.shippingMethod === "tracked") {
     return `We’ll pack your cards with care and email you when your order is packed and again when it ships, with your tracking number. ${questions}`;
   }
+  if (isLocalPickup(d)) {
+    return `Your cards are set aside for local pickup. Reply to this email if you need to arrange a time. ${questions}`;
+  }
   return `We’ll pack your cards with care and email you as your order moves along. ${questions}`;
 }
 
@@ -84,7 +95,8 @@ const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
  * (orders of $75 or more). An in-person sale has no shipping method, so it
  * keeps the plain amount.
  */
-export function shippingText(d: Pick<OrderEmailData, "shippingCents" | "shippingMethod">): string {
+export function shippingText(d: Pick<OrderEmailData, "shippingCents" | "shippingMethod" | "channel">): string {
+  if (isLocalPickup(d)) return "None (local pickup)";
   return d.shippingCents === 0 && d.shippingMethod ? "Free" : money(d.shippingCents);
 }
 
@@ -204,8 +216,10 @@ export function OrderConfirmation(data: OrderEmailData) {
       : null,
     h("div", { key: "tot" }, TotalsRow("Total", money(data.totalCents), true)),
     h(Hr, { key: "hr3", style: hr }),
-    h(Text, { key: "shipH", style: sectionH }, "Shipping to"),
-    h(
+    h(Text, { key: "shipH", style: sectionH }, isLocalPickup(data) ? "Local pickup" : "Shipping to"),
+    isLocalPickup(data)
+      ? h(Text, { key: "addr", style: p }, "Nothing ships: you\u2019re picking this order up in person.")
+      : h(
       Text,
       { key: "addr", style: address },
       ...[
@@ -281,10 +295,14 @@ export function orderConfirmationText(d: OrderEmailData): string {
     d.taxCents > 0 ? `Tax: ${money(d.taxCents)}` : "",
     `Total: ${money(d.totalCents)}`,
     "",
-    "Shipping to:",
-    `  ${[d.ship.recipient, d.ship.line1, d.ship.line2].filter(Boolean).join(", ")}`,
-    `  ${[d.ship.city, d.ship.state, d.ship.postalCode].filter(Boolean).join(", ")}`,
-    `  ${d.ship.country ?? ""}`,
+    ...(isLocalPickup(d)
+      ? ["Local pickup: nothing ships, you're picking this order up in person."]
+      : [
+          "Shipping to:",
+          `  ${[d.ship.recipient, d.ship.line1, d.ship.line2].filter(Boolean).join(", ")}`,
+          `  ${[d.ship.city, d.ship.state, d.ship.postalCode].filter(Boolean).join(", ")}`,
+          `  ${d.ship.country ?? ""}`,
+        ]),
     "",
     orderNextSteps(d) ?? "",
     d.trackUrl ? `Track this order: ${d.trackUrl}` : "",

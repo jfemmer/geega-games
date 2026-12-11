@@ -122,12 +122,15 @@ export function shippingCents(
  *   * Store credit and the member discount don't stack: credit is worked out
  *     first, clamped to [0, balance] ∩ [0, cards + shipping] just like the
  *     RPC, and if any is used there is no member discount on the order.
+ *   * `pickup`: a local pickup order has no shipping charge at all.
  */
 export function previewOrderTotals(input: {
   subtotalCents: number;
   /** The cards the member discount applies to (the subtotal minus consigned cards). */
   discountableSubtotalCents?: number;
   method: ShippingMethod;
+  /** Local pickup: nothing ships, so no shipping charge (`method` is ignored). */
+  pickup?: boolean;
   member?: boolean;
   storeCreditBalanceCents?: number;
   storeCreditRequestedCents?: number;
@@ -139,7 +142,7 @@ export function previewOrderTotals(input: {
   storeCreditUsedCents: number;
   amountDueCents: number;
 } {
-  const ship = shippingCents(input.method, input.subtotalCents);
+  const ship = input.pickup ? 0 : shippingCents(input.method, input.subtotalCents);
   const balance = Math.max(0, input.storeCreditBalanceCents ?? 0);
   const requested = Math.max(0, input.storeCreditRequestedCents ?? 0);
   const creditUsed = Math.min(requested, balance, input.subtotalCents + ship);
