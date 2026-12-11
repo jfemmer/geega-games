@@ -74,5 +74,48 @@ export function isReferralLeadStatus(value: unknown): value is ReferralLeadStatu
 
 /** Hard server limits, mirrored in the form so a seller never loses input silently. */
 export const REFERRAL_MAX_DESCRIPTION = 4000;
-/** Matches CollectionPhotoUpload's MAX_PHOTOS, which the referral form reuses. */
+/**
+ * Most photos one lead keeps, counting any added later from the add-photos
+ * link. Matches CollectionPhotoUpload's MAX_PHOTOS, which both forms reuse,
+ * and stays under the referral_leads.photo_paths check (40).
+ */
 export const REFERRAL_MAX_PHOTOS = 30;
+
+/**
+ * The seller's own page for adding photos to a request they already sent:
+ * /add-photos?r=<lead id>&t=<token>. The link is in the thank-you message
+ * and the confirmation email (api/referral-lead-photos.ts checks the token).
+ */
+export const ADD_PHOTOS_PATH = "/add-photos";
+
+/** First tip, whatever they're selling. */
+const WIDE_SHOT_TIP = "One photo of everything together, then close-ups of the best items";
+
+/**
+ * What to photograph, per category — shown next to the photo upload on the
+ * partner request form and the add-photos page. Factual and evergreen, like
+ * the page tips (src/seo/referralPages.ts content rules).
+ */
+const PHOTO_TIPS: Record<ReferralCategory, readonly string[]> = {
+  pokemon: [
+    "Binder pages laid flat, in good light",
+    "Graded slabs with the label showing",
+    "Sealed boxes, packs and tins",
+  ],
+  one_piece: [
+    "Binder pages or cards fanned out so each one shows",
+    "Alt arts, manga rares and other standouts up close",
+    "Sealed booster boxes and starter decks",
+  ],
+  video_games: [
+    "Consoles and controllers — powered on, if you can",
+    "Game cases with the spines showing (a shelf photo is fine)",
+    "Anything boxed or sealed, with the box",
+  ],
+};
+
+/** Photo tips for the categories a seller ticked, wide shot first. */
+export function referralPhotoTips(categories: readonly ReferralCategory[]): string[] {
+  const picked = categories.length > 0 ? categories : REFERRAL_CATEGORIES.map((c) => c.value);
+  return [WIDE_SHOT_TIP, ...new Set(picked.flatMap((c) => PHOTO_TIPS[c] ?? []))];
+}

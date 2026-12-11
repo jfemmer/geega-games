@@ -457,6 +457,8 @@ describe("email templates render to HTML", () => {
         referenceNumber: "GG-R-100001",
         categoriesLabel: "One Piece cards",
         preferredContact: "Email",
+        photoCount: 2,
+        addPhotosUrl: null,
         siteUrl: "https://geega-games.com",
         logoUrl: "https://geega-games.com/logo.png",
         supportEmail: "support@geega-games.com",
@@ -469,5 +471,67 @@ describe("email templates render to HTML", () => {
     expect(html).not.toContain("very competitively");
     expect(html).toContain("One Piece cards");
     expect(html).toContain("https://geega-games.com/sell-my-collection");
+  });
+
+  it("ReferralLeadConfirmation asks for photos when the request came without any", async () => {
+    const { ReferralLeadConfirmation, referralLeadConfirmationText } = await import(
+      "../api/_lib/emails/ReferralLeadConfirmation.js"
+    );
+    const base = {
+      firstName: "Sam",
+      referenceNumber: "GG-R-100005",
+      categoriesLabel: "One Piece cards",
+      preferredContact: "Text",
+      addPhotosUrl: "https://geega-games.com/add-photos?r=abc&t=tok",
+      siteUrl: "https://geega-games.com",
+      logoUrl: "https://geega-games.com/logo.png",
+      supportEmail: "support@geega-games.com",
+    };
+    const none = await render(React.createElement(ReferralLeadConfirmation, { ...base, photoCount: 0 }));
+    expect(none).toContain("Add a few photos");
+    expect(none).toContain("came in without photos");
+    expect(none).toContain("https://geega-games.com/add-photos?r=abc&amp;t=tok");
+    expect(referralLeadConfirmationText({ ...base, photoCount: 0 })).toContain(
+      "Add photos: https://geega-games.com/add-photos?r=abc&t=tok",
+    );
+
+    const some = await render(React.createElement(ReferralLeadConfirmation, { ...base, photoCount: 3 }));
+    expect(some).not.toContain("Add a few photos");
+    expect(some).toContain("Thanks for the 3 photos");
+    expect(some).toContain("Add more photos");
+
+    const noLink = await render(React.createElement(ReferralLeadConfirmation, { ...base, photoCount: 0, addPhotosUrl: null }));
+    expect(noLink).not.toContain("Add a few photos");
+    expect(noLink).not.toContain("add-photos");
+  });
+
+  it("ReferralLeadPhotosAdded lists the new photos and says when a store doesn't have them yet", async () => {
+    const { ReferralLeadPhotosAdded, referralLeadPhotosAddedSubject, referralLeadPhotosAddedText } = await import(
+      "../api/_lib/emails/ReferralLeadPhotosAdded.js"
+    );
+    const data = {
+      referenceNumber: "GG-R-100005",
+      categoriesLabel: "One Piece cards",
+      sellerName: "Sam <b>Lee</b>",
+      addedCount: 2,
+      totalCount: 2,
+      storeName: "Card Corner",
+      photoUrls: ["https://x.supabase.co/sign/1", "https://x.supabase.co/sign/2"],
+      photoLinkDays: 7,
+      leadUrl: "https://geega-games.com/admin_dashboard/partner-leads?lead=abc",
+      siteUrl: "https://geega-games.com",
+      logoUrl: "https://geega-games.com/logo.png",
+      supportEmail: "support@geega-games.com",
+    };
+    expect(referralLeadPhotosAddedSubject(data)).toBe("2 new photos for GG-R-100005");
+    expect(referralLeadPhotosAddedSubject({ ...data, addedCount: 1 })).toBe("New photo for GG-R-100005");
+    const html = await render(React.createElement(ReferralLeadPhotosAdded, data));
+    expect(html).toContain("already with Card Corner");
+    expect(html).toContain("https://x.supabase.co/sign/2");
+    expect(html).toContain("Sam &lt;b&gt;Lee&lt;/b&gt;");
+    expect(html).not.toContain("<b>Lee</b>");
+    const text = referralLeadPhotosAddedText({ ...data, storeName: null });
+    expect(text).toContain("go along with the lead when you send it to a partner store");
+    expect(text).not.toContain("already with");
   });
 });

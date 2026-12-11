@@ -1,5 +1,7 @@
 import * as React from "react";
+import crypto from "node:crypto";
 import { getSupabaseAdmin } from "./supabaseAdmin.js";
+import { guestTokensAvailable, signGuestToken } from "./guestAccess.js";
 import { notifyStaff, shortName } from "./staffPush.js";
 import { sendTrackedEmail, type SendEmailResult } from "./emailService.js";
 import { SELL_PHOTOS_BUCKET } from "./sell.js";
@@ -18,6 +20,13 @@ import {
   type ReferralLeadConfirmationData,
 } from "./emails/ReferralLeadConfirmation.js";
 import {
+  ReferralLeadPhotosAdded,
+  referralLeadPhotosAddedSubject,
+  referralLeadPhotosAddedText,
+  type ReferralLeadPhotosAddedData,
+} from "./emails/ReferralLeadPhotosAdded.js";
+import {
+  ADD_PHOTOS_PATH,
   REFERRAL_CONTACT_METHODS,
   REFERRAL_HANDOFF_OPTIONS,
   REFERRAL_SIZE_OPTIONS,
@@ -25,15 +34,39 @@ import {
   referralCategoryLabel,
 } from "../../src/store/lib/referralTypes.js";
 
-// Emails for /api/referral-leads. Same trust model as sellSubmissionEmails:
-// both functions take only a lead id and load everything from the database
-// server-side, and sendTrackedEmail's idempotency key means a retried request
-// can never send either email twice. Callers treat failures as best-effort.
+// Emails for /api/referral-leads and /api/referral-lead-photos. Same trust
+// model as sellSubmissionEmails: every function takes only ids and loads
+// everything from the database server-side, and sendTrackedEmail's
+// idempotency key means a retried request can never send an email twice.
+// Callers treat failures as best-effort.
 
 /** Photo links in the staff email are signed (the bucket is private) and expire. */
 export const REFERRAL_PHOTO_LINK_DAYS = 7;
 
 type Result = SendEmailResult | { status: "skipped"; reason: string };
+
+/**
+ * "/add-photos?r=<lead id>&t=<token>": the seller's link for adding photos to
+ * this request. Handed out only to the seller (the submit response and the
+ * confirmation email). Null when guest tokens aren't configured.
+ */
+export function addPhotosPath(leadId: string): string | null {
+  if (!guestTokensAvailable()) return null;
+  const params = new URLSearchParams({ r: leadId, t: signGuestToken("partner_lead", leadId) });
+  return `${ADD_PHOTOS_PATH}?${params.toString()}`;
+}
+
+async function signedPhotoUrls(paths: string[]): Promise<string[]> {
+  if (paths.length === 0) return [];
+  const { data: signed } = await getSupabaseAdmin()
+    .storage.from(SELL_PHOTOS_BUCKET)
+    .createSignedUrls(paths, REFERRAL_PHOTO_LINK_DAYS * 24 * 60 * 60);
+  return (signed ?? []).map((s) => s.signedUrl).filter((u): u is string => Boolean(u));
+}
+
+function photosLabel(n: number): string {
+  return `${n} photo${n === 1 ? "" : "s"}`;
+}
 
 /** "Pokémon cards and video games & consoles" */
 function categoriesLabel(categories: string[]): string {
@@ -57,13 +90,7 @@ export async function sendReferralLeadAdminNotification(leadId: string): Promise
   const lead = await loadLead(leadId);
   if (!lead) return { status: "skipped", reason: "lead-not-found" };
 
-  let photoUrls: string[] = [];
-  if (lead.photo_paths.length > 0) {
-    const { data: signed } = await getSupabaseAdmin()
-      .storage.from(SELL_PHOTOS_BUCKET)
-      .createSignedUrls(lead.photo_paths, REFERRAL_PHOTO_LINK_DAYS * 24 * 60 * 60);
-    photoUrls = (signed ?? []).map((s) => s.signedUrl).filter((u): u is string => Boolean(u));
-  }
+  const photoUrls = await signedPhotoUrls(lead.photo_paths);
 
   const data: ReferralLeadAdminEmailData = {
     referenceNumber: lead.reference_number,
@@ -91,7 +118,7 @@ export async function sendReferralLeadAdminNotification(leadId: string): Promise
     body: [
       shortName(lead.first_name, lead.last_name),
       data.handoffLabel,
-      photoCount ? `${photoCount} photo${photoCount === 1 ? "" : "s"}` : null,
+      photoCount ? photosLabel(photoCount) : "no photos yet",
       lead.location,
     ]
       .filter(Boolean)
@@ -122,6 +149,11 @@ export async function sendReferralLeadConfirmation(leadId: string): Promise<Resu
     referenceNumber: lead.reference_number,
     categoriesLabel: categoriesLabel(lead.categories),
     preferredContact: optionLabel(REFERRAL_CONTACT_METHODS, lead.preferred_contact_method) ?? "Email",
+    photoCount: lead.photo_paths.length,
+    addPhotosUrl: (() => {
+      const path = addPhotosPath(lead.id);
+      return path ? `${siteUrl()}${path}` : null;
+    })(),
     siteUrl: siteUrl(),
     logoUrl: logoUrl(),
     supportEmail: ServerEnv.replyTo(),
@@ -136,5 +168,78 @@ export async function sendReferralLeadConfirmation(leadId: string): Promise<Resu
     subject: referralLeadConfirmationSubject(data),
     react: React.createElement(ReferralLeadConfirmation, data),
     text: referralLeadConfirmationText(data),
+  });
+}
+
+/**
+ * Tells staff a seller added photos to their request after sending it (push
+ * + email with links to the new photos). If the lead is already with a
+ * partner store, says so: the store doesn't have the new photos, and staff
+ * decide what goes to stores. One email per batch of photos.
+ */
+export async function sendReferralLeadPhotosAdded(leadId: string, addedPaths: string[]): Promise<Result> {
+  if (addedPaths.length === 0) return { status: "skipped", reason: "no-photos" };
+  const lead = await loadLead(leadId);
+  if (!lead) return { status: "skipped", reason: "lead-not-found" };
+
+  const db = getSupabaseAdmin();
+  let storeName: string | null = null;
+  const { data: referral } = await db
+    .from("partner_referrals")
+    .select("partner_id, outcome")
+    .eq("referral_lead_id", lead.id)
+    .order("sent_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (referral && referral.outcome === "pending") {
+    const { data: partner } = await db
+      .from("partners")
+      .select("business_name")
+      .eq("id", referral.partner_id)
+      .maybeSingle();
+    storeName = partner?.business_name ?? null;
+  }
+
+  const batch = crypto.createHash("sha256").update([...addedPaths].sort().join("\n")).digest("hex").slice(0, 16);
+  const leadUrl = `${siteUrl()}/admin_dashboard/partner-leads?lead=${lead.id}`;
+  const data: ReferralLeadPhotosAddedData = {
+    referenceNumber: lead.reference_number,
+    categoriesLabel: categoriesLabel(lead.categories),
+    sellerName: [lead.first_name, lead.last_name].filter(Boolean).join(" "),
+    addedCount: addedPaths.length,
+    totalCount: lead.photo_paths.length,
+    storeName,
+    photoUrls: await signedPhotoUrls(addedPaths),
+    photoLinkDays: REFERRAL_PHOTO_LINK_DAYS,
+    leadUrl,
+    siteUrl: siteUrl(),
+    logoUrl: logoUrl(),
+    supportEmail: ServerEnv.replyTo(),
+  };
+
+  await notifyStaff({
+    key: `partner_lead_photos:${lead.id}:${batch}`,
+    kind: "partner_lead",
+    title: referralLeadPhotosAddedSubject(data),
+    body: [
+      shortName(lead.first_name, lead.last_name),
+      `${photosLabel(data.totalCount)} in all`,
+      storeName ? `already with ${storeName} — send them on` : null,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    url: `/admin_dashboard/partner-leads?lead=${lead.id}`,
+    tag: `partner_lead:${lead.id}`,
+  });
+
+  return sendTrackedEmail({
+    emailType: "referral_lead_photos_added",
+    idempotencyKey: `referral-lead-photos-added-${lead.id}-${batch}`,
+    to: ServerEnv.sellLeadsNotificationEmail(),
+    from: ServerEnv.fromOrders(),
+    replyTo: lead.email,
+    subject: referralLeadPhotosAddedSubject(data),
+    react: React.createElement(ReferralLeadPhotosAdded, data),
+    text: referralLeadPhotosAddedText(data),
   });
 }
