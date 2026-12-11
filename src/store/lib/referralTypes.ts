@@ -59,9 +59,12 @@ export function optionLabel(
  * referral_leads.status check constraint. Sending a lead to a partner store
  * marks it "Sent to partner"; recording that it sold (or didn't) closes it,
  * and a store passing on it puts it back to "New" for another store.
+ * "Needs more photos" emails the seller their add-photos link; photos coming
+ * in from it put the lead back to "Sent to partner" (a store has it) or "New".
  */
 export const REFERRAL_LEAD_STATUSES = [
   { value: "new", label: "New" },
+  { value: "needs_more_photos", label: "Needs more photos" },
   { value: "sent_to_partner", label: "Sent to partner" },
   { value: "closed", label: "Closed" },
 ] as const;

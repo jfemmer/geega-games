@@ -98,8 +98,16 @@ export const referralLeadsRepository = {
     return out;
   },
 
-  async setStatus(id: string, status: ReferralLeadStatus): Promise<void> {
-    await adminFetch(`/api/admin/referral-leads/${id}`, { method: "PATCH", body: { status } });
+  /**
+   * Moving to "needs_more_photos" emails the seller their add-photos link;
+   * `photosRequest` says how that went ("sent", "deduped", "failed", "skipped").
+   */
+  async setStatus(id: string, status: ReferralLeadStatus): Promise<{ photosRequest?: string }> {
+    const res = await adminFetch<{ photosRequest?: string } | null>(`/api/admin/referral-leads/${id}`, {
+      method: "PATCH",
+      body: { status },
+    });
+    return { photosRequest: typeof res?.photosRequest === "string" ? res.photosRequest : undefined };
   },
 
   /** Permanently deletes the lead and its photos. Owner-only; see the DELETE handler. */
