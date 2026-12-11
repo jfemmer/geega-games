@@ -7,6 +7,7 @@ import { getStripe } from "../_lib/stripe.js";
 import { getSupabaseAdmin } from "../_lib/supabaseAdmin.js";
 import { readJsonBody, sendJson } from "../_lib/http.js";
 import { releaseHold, releaseUserHolds } from "../_lib/checkoutHolds.js";
+import { notifyStaff, usd } from "../_lib/staffPush.js";
 import { normalizeEmail } from "../_lib/tokens.js";
 import { guestTokensAvailable, signGuestToken, verifyGuestToken } from "../_lib/guestAccess.js";
 import { checkRateLimit, getClientIp } from "../_lib/rateLimit.js";
@@ -53,6 +54,14 @@ import {
 // browser placed the order, used to pay for it and to attach it to an
 // account afterwards.
 //
+// Local pickup (`fulfillment: "pickup"`): signed-in customers only, while
+// staff have it switched on (admin Checkout Settings). The cart becomes an
+// unpaid order with no address and no shipping (checkout_create_pickup_order,
+// as the customer); no PaymentIntent is created. The customer pays in person
+// (Venmo or cash) and staff mark it paid on the admin Orders page. Its cards
+// stay held until then: it isn't a checkout hold, so it never expires.
+// See supabase/migrations/20261211050000_local_pickup_checkout.sql.
+//
 // The browser never supplies the amount. A tampered client can at most create
 // its own pending order for its own cart; it cannot change the price or buy
 // reserved stock.
@@ -69,6 +78,8 @@ type ShipBody = {
 
 type CreateBody = {
   accessToken?: string;
+  /** "pickup": local pickup, paid in person (signed-in customers only). Default: shipping. */
+  fulfillment?: "ship" | "pickup";
   shippingMethod?: "tracked" | "pwe";
   storeCreditRequestedCents?: number;
   ship?: ShipBody;
@@ -217,6 +228,21 @@ function checkoutErrorResponse(res: VercelResponse, rawMessage: string) {
     // The database's own check. shipToFrom() should have caught it first.
     return addressRefused(res, `${US_ONLY_MESSAGE} Please check the state and ZIP code.`);
   }
+  if (msg.includes("local pickup needs an account")) {
+    return sendJson(res, 401, {
+      ok: false,
+      code: "pickup_unavailable",
+      message: "Sign in to your account to choose local pickup.",
+    });
+  }
+  if (msg.includes("local pickup unavailable")) {
+    // Staff switched it off while the page was open.
+    return sendJson(res, 409, {
+      ok: false,
+      code: "pickup_unavailable",
+      message: "Local pickup isn’t available right now. Please choose shipping instead.",
+    });
+  }
   return sendJson(res, 400, { ok: false, message: "Could not create order." });
 }
 
@@ -247,7 +273,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return sendJson(res, 400, { ok: false, message: "Bad request body." });
   }
 
-  if (body.shippingMethod !== "tracked" && body.shippingMethod !== "pwe") {
+  const pickup = body.fulfillment === "pickup";
+  const shippingMethod =
+    body.shippingMethod === "tracked" || body.shippingMethod === "pwe" ? body.shippingMethod : null;
+  if (!pickup && !shippingMethod) {
     return sendJson(res, 400, { ok: false, message: "Invalid shipping method." });
   }
 
@@ -256,6 +285,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
 
   if (!accessToken) {
+    if (pickup) {
+      return sendJson(res, 401, {
+        ok: false,
+        code: "pickup_unavailable",
+        message: "Sign in to your account to choose local pickup.",
+      });
+    }
     if (!body.guest) {
       return sendJson(res, 401, { ok: false, message: "Not authenticated." });
     }
@@ -279,6 +315,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (userErr || !userData.user) {
     return sendJson(res, 401, { ok: false, message: "Session expired. Please sign in again." });
   }
+
+  if (pickup) return pickupCheckout(res, userClient, userData.user.id, userData.user.email ?? null, body);
+  if (!shippingMethod) return sendJson(res, 400, { ok: false, message: "Invalid shipping method." });
 
   // A signed-in customer's package is named after their profile when they
   // give no recipient.
@@ -308,7 +347,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   // Create the canonical order in the DB (atomic sellable-stock revalidation).
   const { data, error } = await userClient.rpc("checkout_create_order", {
-    p_shipping_method: body.shippingMethod,
+    p_shipping_method: shippingMethod,
     p_store_credit_requested_cents: Math.max(
       0,
       Math.floor(body.storeCreditRequestedCents ?? 0),
@@ -330,6 +369,67 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   return startPayment(res, order, { user_id: userData.user.id }, {});
+}
+
+/**
+ * Local pickup: the signed-in customer's cart as an unpaid pickup order (no
+ * address, no shipping, no PaymentIntent). They pay in person; staff mark it
+ * paid in the admin. A store-credit order that's fully covered is paid now.
+ */
+async function pickupCheckout(
+  res: VercelResponse,
+  userClient: ReturnType<typeof createClient<Database>>,
+  userId: string,
+  email: string | null,
+  body: CreateBody,
+) {
+  // Vacation mode, before releasing the customer's earlier checkout (the
+  // database refuses a paused order too).
+  const { data: storeStatus } = await userClient.rpc("store_ordering_status");
+  const storeRow = Array.isArray(storeStatus) ? storeStatus[0] : null;
+  if (storeRow?.paused) {
+    return sendJson(res, 503, { ok: false, code: "orders_paused", message: storeRow.message });
+  }
+
+  // Their earlier unpaid card checkout for this same cart gives its cards back
+  // first (cancelling its PaymentIntent). Never fatal, as for shipping.
+  try {
+    await releaseUserHolds(userId);
+  } catch (err) {
+    console.error("[checkout] releasing earlier holds failed", err);
+  }
+
+  const { data, error } = await userClient.rpc("checkout_create_pickup_order", {
+    p_store_credit_requested_cents: Math.max(0, Math.floor(body.storeCreditRequestedCents ?? 0)),
+  });
+  if (error) return checkoutErrorResponse(res, error.message);
+
+  const order = (Array.isArray(data) ? data[0] : data) as CreatedOrder | null;
+  if (!order) {
+    return sendJson(res, 500, { ok: false, message: "Order creation returned no result." });
+  }
+
+  const paid = order.amount_due_cents === 0;
+  if (!paid) {
+    // Staff need to know a payment is on its way. Best-effort, never fatal.
+    const orderNumber = `GG-${order.order_id.slice(0, 8).toUpperCase()}`;
+    await notifyStaff({
+      key: `pickup-order:${order.order_id}`,
+      kind: "order",
+      title: `Pickup order ${orderNumber} · ${usd(order.amount_due_cents)} due`,
+      body: `${email ?? "A customer"} will pay in person. Mark it paid in Orders when the money arrives.`,
+      url: `/admin_dashboard/orders?order=${order.order_id}`,
+      tag: `order:${order.order_id}`,
+    }).catch((err) => console.error("[checkout] pickup push failed", err));
+  }
+
+  return sendJson(res, 200, {
+    ok: true,
+    orderId: order.order_id,
+    amountDueCents: order.amount_due_cents,
+    pickup: true,
+    paid,
+  });
 }
 
 async function guestCheckout(req: VercelRequest, res: VercelResponse, body: CreateBody) {

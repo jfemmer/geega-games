@@ -87,6 +87,14 @@ import {
 // what lets this page pay for, and poll, the guest's own order, and what
 // attaches it to an account if they create one on the confirmation screen.
 //
+// Local pickup: while staff have it switched on (admin Checkout Settings), a
+// signed-in customer can choose "Local pickup" instead of shipping. No address,
+// no shipping, no payment step: the server places the order unpaid (its cards
+// held, the cart emptied) and the customer pays in person, Venmo or cash. Staff
+// mark it paid on the admin Orders page. The database enforces the switch, so
+// a stale page can't place one after it's turned off.
+// (supabase/migrations/20261211050000_local_pickup_checkout.sql)
+//
 // If neither VITE_STRIPE_PUBLISHABLE_KEY nor VITE_PAYPAL_CLIENT_ID is set
 // (e.g. a preview env without payments configured yet), checkout falls back
 // to the legacy path: the order is created pending_payment and the customer
@@ -114,6 +122,9 @@ async function getAccessToken(): Promise<string | null> {
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
+
+/** Whether staff offer local pickup right now, and what to tell the customer. */
+type PickupOption = { enabled: boolean; note: string };
 
 /** A guest's pending order in this tab: what's needed to pay for / track it. */
 type GuestOrderAccess = { orderId: string; token: string; email: string };
@@ -217,6 +228,12 @@ export default function CheckoutPage() {
     }));
   }, []);
   const [method, setMethod] = useState<ShippingMethod>("tracked");
+  // Ship (default) or local pickup. Pickup is offered to signed-in customers
+  // only, while staff have it switched on.
+  const [fulfillment, setFulfillment] = useState<"ship" | "pickup">("ship");
+  const [pickupOption, setPickupOption] = useState<PickupOption | null>(null);
+  // A placed pickup order: what's due in person (or that store credit paid it).
+  const [pickupOrder, setPickupOrder] = useState<{ amountDueCents: number; paid: boolean } | null>(null);
   const [creditBalance, setCreditBalance] = useState(0);
   const [useCredit, setUseCredit] = useState(false);
   const [placing, setPlacing] = useState(false);
@@ -348,6 +365,26 @@ export default function CheckoutPage() {
     });
   }, [user]);
 
+  // Is local pickup on? Only drives the choice: the server enforces it.
+  useEffect(() => {
+    if (!user) {
+      setPickupOption(null);
+      return;
+    }
+    let live = true;
+    supabase.rpc("checkout_pickup_option").then(({ data, error }) => {
+      if (!live) return;
+      const row = !error && Array.isArray(data) ? data[0] : null;
+      setPickupOption(row ? { enabled: row.enabled === true, note: row.note ?? "" } : null);
+    });
+    return () => {
+      live = false;
+    };
+  }, [user]);
+  const pickupOffered = !!user && pickupOption?.enabled === true;
+  const pickup = pickupOffered && fulfillment === "pickup";
+  const pickupNote = pickupOption?.note.trim() ?? "";
+
   // How the order will really ship: the customer's pick, unless the cart
   // qualifies for free shipping or holds a consigned card, which always ship
   // tracked (checkout_place_order_core does the same).
@@ -359,11 +396,12 @@ export default function CheckoutPage() {
         subtotalCents,
         discountableSubtotalCents,
         method: shipMethod,
+        pickup,
         member: !!user,
         storeCreditBalanceCents: creditBalance,
         storeCreditRequestedCents: useCredit ? creditBalance : 0,
       }),
-    [subtotalCents, discountableSubtotalCents, shipMethod, user, creditBalance, useCredit],
+    [subtotalCents, discountableSubtotalCents, shipMethod, pickup, user, creditBalance, useCredit],
   );
   // What signing in would take off this order, for a guest, and what they'd
   // pay then. Consigned cards are never discounted.
@@ -432,6 +470,21 @@ export default function CheckoutPage() {
     };
     if (isGuest && !guestEmailValid) {
       fail("Please enter your email so we can send your receipt and tracking.");
+      return;
+    }
+    if (pickup) {
+      // No address for a pickup order: straight to the server.
+      setPlacing(true);
+      try {
+        const latest = await refreshStoreStatus();
+        if (latest.ordersPaused) return;
+        if (latest.maxOrderLines != null && lines.length > latest.maxOrderLines) return;
+        await placePickupOrder();
+      } catch (e) {
+        fail(e instanceof Error ? e.message : "Checkout failed.");
+      } finally {
+        setPlacing(false);
+      }
       return;
     }
     if (!addressComplete) {
@@ -589,6 +642,45 @@ export default function CheckoutPage() {
     setPaymentPendingSetup(true);
   };
 
+  // Local pickup: the server places the cart as an unpaid order (no address,
+  // no shipping, no PaymentIntent) and empties the cart, since the order now
+  // holds the cards. Paid in person; staff mark it paid in the admin.
+  const placePickupOrder = async () => {
+    const token = await getAccessToken();
+    if (!token) throw new Error("Your session expired. Please sign in again.");
+    const res = await fetch("/api/checkout/create-payment-intent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      credentials: "same-origin",
+      body: JSON.stringify({
+        fulfillment: "pickup",
+        storeCreditRequestedCents: useCredit ? creditBalance : 0,
+      }),
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok || !body?.ok) {
+      if (body?.code === "pickup_unavailable") {
+        // Switched off since the page loaded: back to shipping.
+        setFulfillment("ship");
+        setPickupOption((o) => (o ? { ...o, enabled: false } : o));
+        throw new Error(body.message || "Local pickup isn’t available right now. Please choose shipping instead.");
+      }
+      if (body?.code === "orders_paused") {
+        await refreshStoreStatus();
+        throw new Error(body.message || friendlyCheckoutError("orders paused"));
+      }
+      if (body?.code === "too_many_items" && typeof body.message === "string") {
+        await refreshStoreStatus();
+        throw new Error(body.message);
+      }
+      throw new Error(friendlyCheckoutError(body?.message || ""));
+    }
+    setPlacedOrderId(body.orderId);
+    setPickupOrder({ amountDueCents: body.amountDueCents ?? 0, paid: body.paid === true });
+    await refresh(); // the cards left the cart: the order holds them
+    if (body.paid) setPaidComplete(true); // store credit covered it
+  };
+
   // Legacy path (no online payment configured at all): create the order
   // directly; any balance due stays pending_payment.
   const placeOrderLegacy = async (to: NonNullable<typeof shipTo>) => {
@@ -660,7 +752,13 @@ export default function CheckoutPage() {
         <p>
           Your order is paid and confirmed. Order {orderNumberFor(placedOrderId)}.
           {guestOrder && <> We emailed your receipt to <strong>{guestOrder.email}</strong>.</>}
+          {pickupOrder && <> We&rsquo;ll have your cards ready for pickup.</>}
         </p>
+        {pickupOrder && pickupNote && (
+          <p className="gg-alert gg-alert-ok" style={{ maxWidth: 560, margin: "1rem auto", whiteSpace: "pre-line" }}>
+            {pickupNote}
+          </p>
+        )}
         <Link to={trackOrderLink(placedOrderId, guestOrder)} className="gg-btn">
           {guestOrder ? "Track this order" : "View order"}
         </Link>
@@ -670,6 +768,30 @@ export default function CheckoutPage() {
             recipient={chosenAddress?.recipient ?? ""}
           />
         )}
+      </div>
+    );
+  }
+
+  if (placedOrderId && pickupOrder && !pickupOrder.paid) {
+    return (
+      <div className="gg-page gg-empty">
+        <h1>Pickup order placed</h1>
+        <p>
+          Order {orderNumberFor(placedOrderId)} &middot;{" "}
+          <strong>{formatCents(pickupOrder.amountDueCents)}</strong> to pay in person.
+        </p>
+        <p>
+          Your cards are set aside for you. Pay by Venmo or cash, and we&rsquo;ll confirm your
+          order as soon as your payment comes in. Nothing was charged online.
+        </p>
+        {pickupNote && (
+          <p className="gg-alert gg-alert-ok" style={{ maxWidth: 560, margin: "1rem auto", whiteSpace: "pre-line" }}>
+            {pickupNote}
+          </p>
+        )}
+        <Link to={trackOrderLink(placedOrderId, null)} className="gg-btn">
+          View order
+        </Link>
       </div>
     );
   }
@@ -893,94 +1015,133 @@ export default function CheckoutPage() {
             </div>
           ))}
 
-          {/* Address */}
-          <h2 style={{ marginTop: "1.5rem" }}>Shipping address</h2>
-          {addresses.length > 0 && (
-            <div className="gg-field">
-              <label htmlFor="addr">Saved addresses</label>
-              <select
-                id="addr"
-                value={selectedAddr}
-                onChange={(e) => setSelectedAddr(e.target.value)}
-              >
-                {addresses.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.recipient} — {a.line1}, {a.city} {a.state}
-                  </option>
-                ))}
-                <option value="new">+ Use a new address</option>
-              </select>
-            </div>
-          )}
-          {savedAddressProblem && (
-            <div className="gg-alert gg-alert-warn" role="alert">
-              We can&rsquo;t ship to this saved address. {savedAddressProblem} Choose another
-              address or enter a new one.
-            </div>
-          )}
-          {selectedAddr === "new" && (
-            <div className="gg-form" style={{ margin: "0.5rem 0 0", maxWidth: "none" }}>
-              <GoogleAddressAutocomplete label="Find your address" onSelect={handleAddressSelect} />
-              {lookupNotice && (
-                <div className="gg-alert gg-alert-warn" role="alert">
-                  {lookupNotice}
+          {pickupOffered && (
+            <>
+              <h2 style={{ marginTop: "1.5rem" }}>Delivery</h2>
+              <div role="radiogroup" aria-label="How you’ll get your cards">
+                <label className="gg-check">
+                  <input
+                    type="radio"
+                    name="fulfillment"
+                    checked={!pickup}
+                    onChange={() => setFulfillment("ship")}
+                  />
+                  Ship it to me
+                </label>
+                <label className="gg-check">
+                  <input
+                    type="radio"
+                    name="fulfillment"
+                    checked={pickup}
+                    onChange={() => setFulfillment("pickup")}
+                  />
+                  Local pickup &mdash; pay in person (Venmo or cash)
+                </label>
+              </div>
+              {pickup && (
+                <div className="gg-alert gg-alert-ok" role="status" style={{ marginTop: "0.5rem" }}>
+                  <p style={{ margin: 0 }}>
+                    No shipping and no online payment. We set your cards aside when you place the
+                    order, and confirm it once your payment comes in.
+                  </p>
+                  {pickupNote && <p style={{ margin: "0.5rem 0 0", whiteSpace: "pre-line" }}>{pickupNote}</p>}
                 </div>
               )}
-              {(
-                [
-                  ["recipient", "Recipient", "shipping name"],
-                  ["line1", "Address line 1", "shipping address-line1"],
-                  ["line2", "Address line 2 (optional)", "shipping address-line2"],
-                  ["city", "City", "shipping address-level2"],
-                ] as const
-              ).map(([field, label, autoComplete]) => (
-                <div className="gg-field" key={field}>
-                  <label htmlFor={`co-${field}`}>{label}</label>
-                  <input
-                    id={`co-${field}`}
-                    autoComplete={autoComplete}
-                    value={(form[field] as string) ?? ""}
-                    onChange={(e) => editAddress({ [field]: e.target.value })}
-                  />
-                </div>
-              ))}
-              {/* No country to choose: we ship within the United States only,
-                  so the state list is the whole choice. */}
-              <div className="gg-field">
-                <label htmlFor="co-state">State</label>
-                <UsStateSelect
-                  id="co-state"
-                  autoComplete="shipping address-level1"
-                  value={form.state}
-                  onChange={(code) => editAddress({ state: code })}
-                />
-              </div>
-              <div className="gg-field">
-                <label htmlFor="co-postal_code">ZIP code</label>
-                <input
-                  id="co-postal_code"
-                  autoComplete="shipping postal-code"
-                  inputMode="numeric"
-                  maxLength={10}
-                  value={form.postal_code ?? ""}
-                  onChange={(e) => editAddress({ postal_code: e.target.value })}
-                  onBlur={() => setZipTouched(true)}
-                  aria-invalid={zipInvalid || undefined}
-                  aria-describedby={zipInvalid ? "co-zip-hint" : undefined}
-                />
-                {zipInvalid && (
-                  <p id="co-zip-hint" className="gg-field-error" role="alert">
-                    {US_ZIP_MESSAGE}
-                  </p>
-                )}
-              </div>
-              <p className="gg-card-meta gg-ship-note">{SHIPS_TO_SUMMARY}</p>
-            </div>
+            </>
           )}
 
-          {/* Shipping method */}
-          <h2 style={{ marginTop: "1.5rem" }}>Shipping method</h2>
-          <ShippingMethodPicker subtotalCents={subtotalCents} method={method} onChange={setMethod} trackedOnly={hasSaleOnly} />
+          {!pickup && (
+            <>
+              {/* Address */}
+              <h2 style={{ marginTop: "1.5rem" }}>Shipping address</h2>
+              {addresses.length > 0 && (
+                <div className="gg-field">
+                  <label htmlFor="addr">Saved addresses</label>
+                  <select
+                    id="addr"
+                    value={selectedAddr}
+                    onChange={(e) => setSelectedAddr(e.target.value)}
+                  >
+                    {addresses.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.recipient} — {a.line1}, {a.city} {a.state}
+                      </option>
+                    ))}
+                    <option value="new">+ Use a new address</option>
+                  </select>
+                </div>
+              )}
+              {savedAddressProblem && (
+                <div className="gg-alert gg-alert-warn" role="alert">
+                  We can&rsquo;t ship to this saved address. {savedAddressProblem} Choose another
+                  address or enter a new one.
+                </div>
+              )}
+              {selectedAddr === "new" && (
+                <div className="gg-form" style={{ margin: "0.5rem 0 0", maxWidth: "none" }}>
+                  <GoogleAddressAutocomplete label="Find your address" onSelect={handleAddressSelect} />
+                  {lookupNotice && (
+                    <div className="gg-alert gg-alert-warn" role="alert">
+                      {lookupNotice}
+                    </div>
+                  )}
+                  {(
+                    [
+                      ["recipient", "Recipient", "shipping name"],
+                      ["line1", "Address line 1", "shipping address-line1"],
+                      ["line2", "Address line 2 (optional)", "shipping address-line2"],
+                      ["city", "City", "shipping address-level2"],
+                    ] as const
+                  ).map(([field, label, autoComplete]) => (
+                    <div className="gg-field" key={field}>
+                      <label htmlFor={`co-${field}`}>{label}</label>
+                      <input
+                        id={`co-${field}`}
+                        autoComplete={autoComplete}
+                        value={(form[field] as string) ?? ""}
+                        onChange={(e) => editAddress({ [field]: e.target.value })}
+                      />
+                    </div>
+                  ))}
+                  {/* No country to choose: we ship within the United States only,
+                      so the state list is the whole choice. */}
+                  <div className="gg-field">
+                    <label htmlFor="co-state">State</label>
+                    <UsStateSelect
+                      id="co-state"
+                      autoComplete="shipping address-level1"
+                      value={form.state}
+                      onChange={(code) => editAddress({ state: code })}
+                    />
+                  </div>
+                  <div className="gg-field">
+                    <label htmlFor="co-postal_code">ZIP code</label>
+                    <input
+                      id="co-postal_code"
+                      autoComplete="shipping postal-code"
+                      inputMode="numeric"
+                      maxLength={10}
+                      value={form.postal_code ?? ""}
+                      onChange={(e) => editAddress({ postal_code: e.target.value })}
+                      onBlur={() => setZipTouched(true)}
+                      aria-invalid={zipInvalid || undefined}
+                      aria-describedby={zipInvalid ? "co-zip-hint" : undefined}
+                    />
+                    {zipInvalid && (
+                      <p id="co-zip-hint" className="gg-field-error" role="alert">
+                        {US_ZIP_MESSAGE}
+                      </p>
+                    )}
+                  </div>
+                  <p className="gg-card-meta gg-ship-note">{SHIPS_TO_SUMMARY}</p>
+                </div>
+              )}
+
+              {/* Shipping method */}
+              <h2 style={{ marginTop: "1.5rem" }}>Shipping method</h2>
+              <ShippingMethodPicker subtotalCents={subtotalCents} method={method} onChange={setMethod} trackedOnly={hasSaleOnly} />
+            </>
+          )}
         </div>
 
         {/* Summary */}
@@ -1000,7 +1161,7 @@ export default function CheckoutPage() {
           <SummaryRow
             label="Shipping"
             value={totals.shippingCents}
-            text={formatShipping(totals.shippingCents)}
+            text={pickup ? "None (pickup)" : formatShipping(totals.shippingCents)}
           />
           {creditBalance > 0 && (
             <label className="gg-check" style={{ margin: "0.5rem 0" }}>
@@ -1049,7 +1210,13 @@ export default function CheckoutPage() {
             </p>
           )}
 
-          {totals.amountDueCents > 0 && (isStripeConfigured || isPayPalConfigured) && (
+          {totals.amountDueCents > 0 && pickup && (
+            <p className="gg-card-meta" style={{ margin: "0.5rem 0 0" }}>
+              Pay in person by Venmo or cash. Nothing is charged online.
+            </p>
+          )}
+
+          {totals.amountDueCents > 0 && !pickup && (isStripeConfigured || isPayPalConfigured) && (
             <p className="gg-card-meta" style={{ margin: "0.5rem 0 0" }}>
               Pay by{" "}
               {[isStripeConfigured && "card", isPayPalConfigured && "PayPal or Venmo"]
@@ -1059,7 +1226,7 @@ export default function CheckoutPage() {
             </p>
           )}
 
-          {totals.amountDueCents > 0 && !isStripeConfigured && !isPayPalConfigured && (
+          {totals.amountDueCents > 0 && !pickup && !isStripeConfigured && !isPayPalConfigured && (
             <p className="gg-alert gg-alert-warn" style={{ fontSize: "0.85rem" }}>
               Online payment isn&rsquo;t live yet. Placing this order reserves your
               cards as <strong>pending</strong>; you won&rsquo;t be charged now.
@@ -1086,7 +1253,7 @@ export default function CheckoutPage() {
             style={{ width: "100%", marginTop: "0.5rem" }}
             disabled={
               placing ||
-              !addressValid ||
+              (!pickup && !addressValid) ||
               (isGuest && (!guestEmailValid || !canPayOnline)) ||
               storeStatus.ordersPaused ||
               overLineLimit
@@ -1099,7 +1266,9 @@ export default function CheckoutPage() {
                 ? "Placing…"
                 : totals.amountDueCents === 0
                   ? "Place order (store credit)"
-                  : isStripeConfigured || isPayPalConfigured
+                  : pickup
+                    ? "Place pickup order"
+                    : isStripeConfigured || isPayPalConfigured
                     ? "Continue to payment"
                     : "Place order"}
           </button>

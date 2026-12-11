@@ -93,13 +93,17 @@ export async function releaseHold(hold: HoldRow, reason: string): Promise<Releas
   return "released";
 }
 
+// A local pickup order (no shipping method) isn't a hold: it waits, cards and
+// all, for the customer to pay in person, and staff mark it paid or cancel it
+// (supabase/migrations/20261211050000_local_pickup_checkout.sql).
 function openHolds() {
   return getSupabaseAdmin()
     .from("orders")
     .select("id, payment_reference")
     .eq("channel", "online")
     .eq("status", "pending_payment")
-    .eq("payment_status", "unpaid");
+    .eq("payment_status", "unpaid")
+    .not("shipping_method", "is", null);
 }
 
 /** Releases every open hold the customer has (called before a new checkout). */

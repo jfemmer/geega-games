@@ -23,6 +23,8 @@ import { sendPickupReadyEmail } from "../_lib/pickupEmails.js";
 import { UUID_RE, loadLivePrices, yardSaleDbError } from "../_lib/yardSale.js";
 import { getStripe } from "../_lib/stripe.js";
 import { buyShippingLabel, isEasyPostConnected } from "../_lib/easypost.js";
+import { releaseHold } from "../_lib/checkoutHolds.js";
+import { sendOrderConfirmation } from "../_lib/orderConfirmation.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Consolidated admin API router.
@@ -51,6 +53,8 @@ import { buyShippingLabel, isEasyPostConnected } from "../_lib/easypost.js";
 //   resource=orders       action=shipping-setup GET
 //   resource=orders       action=add-note      POST
 //   resource=orders       action=toggle-packed POST
+//   resource=orders       action=mark-paid     POST   (local pickup: Venmo / cash)
+//   resource=orders       action=picked-up     POST   (local pickup)
 //   resource=campaigns   action=list           GET
 //   resource=campaigns   action=save           POST
 //   resource=campaigns   action=audience-count GET   (&audience=)
@@ -773,7 +777,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const nextStatus = status as "packing" | "ready_to_ship" | "cancelled";
         const { data: existing, error: readErr } = await admin
           .from("orders")
-          .select("id, status, packed_at, ready_at, cancelled_at, channel, shipping_method")
+          .select("id, status, packed_at, ready_at, cancelled_at, channel, shipping_method, payment_status, payment_reference")
           .eq("id", orderId)
           .maybeSingle();
         if (readErr) throw new HttpError(500, readErr.message);
@@ -802,6 +806,35 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             } catch (mailErr) {
               console.error("[admin/orders/set-status] packed email failed", mailErr);
             }
+          }
+        } else if (existing.status === "pending_payment" && existing.payment_status === "unpaid") {
+          // Unpaid, so it still holds its cards: give them back (and any store
+          // credit) the way an expired checkout does. A local pickup order
+          // (online, no shipping method) has no online payment to stop first;
+          // anything else might have an open Stripe payment, which releaseHold
+          // cancels before restocking.
+          if (existing.channel === "online" && existing.shipping_method === null) {
+            const { error } = await admin.rpc("cancel_unpaid_order", {
+              p_order_id: orderId,
+              p_reason: "Cancelled by staff",
+            });
+            if (error) throw new HttpError(409, "This order couldn't be cancelled. Refresh and try again.");
+          } else {
+            const outcome = await releaseHold(
+              { id: orderId, payment_reference: existing.payment_reference },
+              "Cancelled by staff",
+            );
+            if (outcome === "payment_in_flight") {
+              throw new HttpError(409, "A payment for this order is going through right now. Wait a minute, then check it again.");
+            }
+            if (outcome !== "released") {
+              throw new HttpError(409, "This order couldn't be cancelled right now. Try again in a minute.");
+            }
+          }
+          try {
+            await sendOrderStatusEmail(orderId, "cancelled");
+          } catch (mailErr) {
+            console.error("[admin/orders/set-status] cancellation email failed", mailErr);
           }
         } else {
           const { error } = await admin
@@ -845,11 +878,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
         const { data: order, error: readErr } = await admin
           .from("orders")
-          .select("id, status, shipping_method")
+          .select("id, status, shipping_method, channel")
           .eq("id", orderId)
           .maybeSingle();
         if (readErr) throw new HttpError(500, readErr.message);
         if (!order) throw new HttpError(404, "Order not found.");
+        if (order.channel === "online" && order.shipping_method === null) {
+          throw new HttpError(409, "This is a local pickup order: mark it picked up instead.");
+        }
         if (order.status !== "ready_to_ship") {
           throw new HttpError(
             409,
@@ -987,6 +1023,90 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           trackingNumber: purchased.trackingCode,
           postageCostCents: purchased.rateCents,
         });
+      }
+
+      // Local pickup orders (supabase/migrations/20261211050000_local_pickup_checkout.sql):
+      // online orders with no shipping method, paid in person. Staff record
+      // the payment here (the same mark_order_paid an online payment runs:
+      // the cards stay sold, the customer's cart is tidied, and the order
+      // moves to Needs packing), then hand the cards over.
+      const loadPickupOrder = async (orderId: string) => {
+        if (!UUID_RE.test(orderId)) throw new HttpError(400, "orderId is required.");
+        const { data, error } = await admin
+          .from("orders")
+          .select("id, status, payment_status, channel, shipping_method, amount_due_cents")
+          .eq("id", orderId)
+          .maybeSingle();
+        if (error) throw new HttpError(500, error.message);
+        if (!data) throw new HttpError(404, "Order not found.");
+        if (data.channel !== "online" || data.shipping_method !== null) {
+          throw new HttpError(400, "That isn't a local pickup order.");
+        }
+        return data;
+      };
+
+      if (action === "mark-paid" && method === "POST") {
+        const body = await readJsonBody(req);
+        const orderId = String(body.orderId ?? "").toLowerCase();
+        const paidWith = body.paymentMethod;
+        if (paidWith !== "venmo" && paidWith !== "cash") {
+          throw new HttpError(400, "Choose how they paid: Venmo or cash.");
+        }
+        const order = await loadPickupOrder(orderId);
+        if (order.payment_status === "paid") throw new HttpError(409, "This order is already paid.");
+        if (order.status !== "pending_payment" || order.payment_status !== "unpaid") {
+          throw new HttpError(409, "Only an unpaid pickup order can be marked paid. Refresh to see where it stands.");
+        }
+        const label = paidWith === "venmo" ? "Venmo" : "Cash";
+        const { error } = await admin.rpc("mark_order_paid", {
+          p_order_id: orderId,
+          p_provider: "manual",
+          p_reference: `${label} — local pickup (recorded by ${actorLabel(staff, null)})`,
+        });
+        if (error) throw new HttpError(500, "Couldn't record the payment. Try again.");
+        // The customer's receipt. Never fails the payment, which is recorded.
+        try {
+          await sendOrderConfirmation(orderId);
+        } catch (mailErr) {
+          console.error("[admin/orders/mark-paid] confirmation email failed", mailErr);
+        }
+        await logAdminAction(admin, staff, {
+          action: "order.marked_paid",
+          resourceType: "order",
+          resourceId: orderId,
+          before: { payment_status: order.payment_status, status: order.status },
+          after: { payment_status: "paid", payment_method: paidWith, amount_cents: order.amount_due_cents },
+        });
+        return sendJson(res, 200, { ok: true });
+      }
+
+      if (action === "picked-up" && method === "POST") {
+        const body = await readJsonBody(req);
+        const orderId = String(body.orderId ?? "").toLowerCase();
+        const order = await loadPickupOrder(orderId);
+        if (order.payment_status !== "paid") {
+          throw new HttpError(409, "Mark this order paid before handing it over.");
+        }
+        if (!["paid", "packing", "ready_to_ship"].includes(order.status)) {
+          throw new HttpError(409, "This order is already closed.");
+        }
+        const { error } = await admin
+          .from("orders")
+          .update({ status: "delivered", delivered_at: new Date().toISOString() })
+          .eq("id", orderId);
+        if (error) throw new HttpError(500, error.message);
+        // Picking it up ends the owner's packing timer if they'd started packing it.
+        if (staff.role === "admin" && order.status === "packing") {
+          await packingTimer(bizDb(), staff.userId, "pack_done", orderId);
+        }
+        await logAdminAction(admin, staff, {
+          action: "order.picked_up",
+          resourceType: "order",
+          resourceId: orderId,
+          before: { status: order.status },
+          after: { status: "delivered" },
+        });
+        return sendJson(res, 200, { ok: true });
       }
 
       if (action === "add-note" && method === "POST") {

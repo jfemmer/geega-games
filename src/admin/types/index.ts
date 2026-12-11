@@ -650,6 +650,8 @@ export interface Order {
   shippingCents: number;
   taxCents: number;
   totalCents: number;
+  /** What's left to pay after store credit (online orders; the total otherwise). */
+  amountDueCents?: number;
   internalNotes: string | null;
   timeline: OrderTimelineEvent[];
   emails: OrderEmailEvent[];
@@ -1205,7 +1207,8 @@ export interface InventoryPrintingEdit {
 
 export interface OrderQuery {
   search?: string;
-  status?: OrderStatus | "all" | "needs_packing";
+  /** awaiting_payment: local pickup orders waiting for an in-person payment. */
+  status?: OrderStatus | "all" | "needs_packing" | "awaiting_payment";
   sortBy?: "created" | "total" | "waiting";
   sortDir?: "asc" | "desc";
 }

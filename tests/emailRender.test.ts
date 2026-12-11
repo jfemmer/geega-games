@@ -83,6 +83,35 @@ describe("email templates render to HTML", () => {
     expect(html).toContain("1 Main St");
   });
 
+  it("OrderConfirmation for a local pickup order says pickup, with no shipping address", async () => {
+    const html = await render(
+      React.createElement(OrderConfirmation, {
+        orderNumber: "GG-PICKUP01",
+        firstName: "Jordan",
+        createdAtISO: new Date("2026-12-10").toISOString(),
+        paymentStatus: "paid",
+        items: [
+          { card_name: "Sol Ring", set_name: "CMR", condition: "NM", finish: "nonfoil", quantity: 1, unit_price_cents: 200, line_total_cents: 200 },
+        ],
+        subtotalCents: 200,
+        shippingCents: 0,
+        discountCents: 10,
+        taxCents: 0,
+        totalCents: 190,
+        ship: { recipient: null, line1: null, line2: null, city: null, state: null, postalCode: null, country: null },
+        siteUrl: "https://geega-games.com",
+        logoUrl: "https://geega-games.com/logo.png",
+        supportEmail: "support@geega-games.com",
+        channel: "online",
+        shippingMethod: null,
+      }),
+    );
+    expect(html).toContain("Local pickup");
+    expect(html).toContain("None (local pickup)");
+    expect(html).toContain("set aside for local pickup");
+    expect(html).not.toContain("Shipping to");
+  });
+
   it("OrderConfirmation shows a member's discount, and offers a guest 5% off their next order", async () => {
     const base = {
       orderNumber: "GG-ABC12345",

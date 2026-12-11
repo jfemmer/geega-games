@@ -335,7 +335,8 @@ export function TrackingPanel({
   if (!shippingMethod) {
     return (
       <div className="gg-track">
-        <strong>Picked up in person</strong>
+        {/* A local pickup order isn't picked up until it's delivered. */}
+        <strong>{shipped ? "Picked up in person" : "Local pickup"}</strong>
         <p className="gg-card-meta" style={{ marginTop: "0.4rem" }}>
           {shipped ? "You picked these cards up in person, so there's nothing to track." : "These cards are handed over in person."}
         </p>
@@ -804,8 +805,8 @@ type OrderRow = {
 
 function shipmentStatusText(o: OrderRow): string {
   if (isHaltedStatus(o.status)) return ORDER_STATUS_LABELS[o.status];
-  // An in-person order (a local pickup trade): nothing ships.
-  if (!o.shipping_method) return "Picked up in person";
+  // An in-person order (a local pickup trade, or a local pickup order): nothing ships.
+  if (!o.shipping_method) return o.status === "shipped" || o.status === "delivered" ? "Picked up in person" : "Local pickup";
   if (o.shipping_method === "pwe") {
     return o.status === "shipped" || o.status === "delivered"
       ? "Shipped (PWE, untracked)"
@@ -1232,7 +1233,9 @@ function OrderDetailSection({ orderId }: { orderId: string }) {
         <StatusBadge status={order.payment_status} kind="payment" />
         <span className="gg-badge">
           {!order.shipping_method
-            ? "Picked up in person"
+            ? order.status === "shipped" || order.status === "delivered"
+              ? "Picked up in person"
+              : "Local pickup"
             : order.shipping_method === "pwe"
               ? "Plain White Envelope"
               : "Tracked shipping"}
@@ -1304,12 +1307,14 @@ function OrderDetailSection({ orderId }: { orderId: string }) {
           <Row label="Store credit" value={-order.store_credit_used_cents} />
         )}
         <Row label="Total" value={order.total_cents} strong />
-        {order.amount_due_cents > 0 && order.payment_status === "unpaid" && (
+        {order.amount_due_cents > 0 && order.payment_status === "unpaid" && order.status !== "cancelled" && (
           <p className="gg-alert gg-alert-warn" style={{ marginTop: "0.5rem" }}>
             Amount due: {formatCents(order.amount_due_cents)} —{" "}
-            {isStripeConfigured
-              ? "this order is awaiting payment. Nothing has been charged."
-              : "card payment isn’t live yet, so nothing has been charged."}
+            {!order.shipping_method
+              ? "pay in person by Venmo or cash. Your cards are set aside for you, and nothing was charged online."
+              : isStripeConfigured
+                ? "this order is awaiting payment. Nothing has been charged."
+                : "card payment isn’t live yet, so nothing has been charged."}
           </p>
         )}
         {order.amount_due_cents > 0 && order.payment_status === "processing" && (
