@@ -4,6 +4,7 @@ import { requireStaff } from "../../_lib/adminAuth.js";
 import { getSupabaseAdmin } from "../../_lib/supabaseAdmin.js";
 import { logAdminAction } from "../../_lib/auditLog.js";
 import { forgetLeadNotifications, removeLeadPhotos } from "../../_lib/leadCleanup.js";
+import { sendReferralLeadPhotosRequest } from "../../_lib/referralLeadEmails.js";
 import { isReferralLeadStatus } from "../../../src/store/lib/referralTypes.js";
 
 // PATCH /api/admin/referral-leads/:id  { status }
@@ -13,6 +14,12 @@ import { isReferralLeadStatus } from "../../../src/store/lib/referralTypes.js";
 // sell_submissions, referral_leads has no write grant for `authenticated`
 // at all (see the referral_leads migration), so this service_role endpoint
 // is the only way to change a lead, and it only ever touches `status`.
+//
+// Moving a lead to "Needs more photos" (like the Magic sell requests' status)
+// emails the seller their add-photos link — best-effort: the status is saved
+// either way, and the response's `photosRequest` says what happened to the
+// email ("sent", "deduped" when they were already asked and haven't added
+// photos since, "failed", or "skipped").
 //
 // DELETE /api/admin/referral-leads/:id
 //
@@ -38,17 +45,37 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const body = (await readJsonBody(req, 1024)) as { status?: unknown };
     if (!isReferralLeadStatus(body.status)) throw new HttpError(400, "Invalid status.");
+    const status = body.status;
 
-    const { data, error } = await getSupabaseAdmin()
+    const admin = getSupabaseAdmin();
+    const { data: before, error: readErr } = await admin
       .from("referral_leads")
-      .update({ status: body.status })
+      .select("id, status")
+      .eq("id", id)
+      .maybeSingle();
+    if (readErr) throw new HttpError(500, readErr.message);
+    if (!before) throw new HttpError(404, "Lead not found.");
+
+    const { data, error } = await admin
+      .from("referral_leads")
+      .update({ status })
       .eq("id", id)
       .select("id")
       .maybeSingle();
     if (error) throw new HttpError(500, error.message);
     if (!data) throw new HttpError(404, "Lead not found.");
 
-    return sendJson(res, 200, { ok: true });
+    let photosRequest: string | undefined;
+    if (status === "needs_more_photos" && before.status !== "needs_more_photos") {
+      try {
+        photosRequest = (await sendReferralLeadPhotosRequest(id)).status;
+      } catch (err) {
+        console.error("[/api/admin/referral-leads] photo request email failed:", err, "lead:", id);
+        photosRequest = "failed";
+      }
+    }
+
+    return sendJson(res, 200, { ok: true, ...(photosRequest ? { photosRequest } : {}) });
   } catch (err) {
     const status = err instanceof HttpError ? err.status : 500;
     const message = err instanceof HttpError ? err.message : "Unexpected server error.";
