@@ -20,15 +20,34 @@ const FEATURE_LABELS: [string, string, "pct" | "num"][] = [
   ["vol14", "Daily noise (14 days)", "pct"],
   ["breadth", "Other printings rising", "num"],
 ];
-const SCORE_LABELS: [string, string][] = [
-  ["sPersistence", "Persistence"],
-  ["sBreadth", "Breadth"],
-  ["sFinish", "Other finish rising"],
-  ["sAcceleration", "Acceleration"],
-  ["sSteadiness", "Steadiness"],
-  ["sEarly", "Early stage"],
-  ["sPenalty", "Penalty"],
+/** What the model knew about the card besides its price (recorded from the self-tuning release on). */
+const CONTEXT_LABELS: [string, string, "rank" | "num" | "yes"][] = [
+  ["edhrecRank", "EDHREC rank", "rank"],
+  ["printings", "Printings", "num"],
+  ["reserved", "Reserved List", "yes"],
+  ["commanderBanned", "Banned in Commander", "yes"],
+  ["reprintSoon", "Reprint announced", "yes"],
+  ["recentReprint", "Reprinted in the last 60 days", "yes"],
 ];
+/** Score parts; the last three only when the model's weights used them. */
+const SCORE_LABELS: [string, string, boolean][] = [
+  ["sPersistence", "Persistence", false],
+  ["sBreadth", "Breadth", false],
+  ["sFinish", "Other finish rising", false],
+  ["sAcceleration", "Acceleration", false],
+  ["sSteadiness", "Steadiness", false],
+  ["sEarly", "Early stage", false],
+  ["sDemand", "Popular in Commander", true],
+  ["sScarcity", "Scarcity", true],
+  ["sBanned", "Banned in Commander", true],
+  ["sPenalty", "Penalty", false],
+];
+
+function contextValue(v: unknown, kind: "rank" | "num" | "yes"): string {
+  if (v == null) return kind === "rank" ? "Not ranked" : "—";
+  if (kind === "yes") return Number(v) === 1 ? "Yes" : "No";
+  return kind === "rank" ? `#${Number(v).toLocaleString("en-US")}` : String(v);
+}
 
 function Sparkline({ start, cents, entry, target }: { start: string; cents: (number | null)[]; entry: number; target: number }) {
   const pts = cents.map((c, i) => (c == null ? null : { i, c })).filter((p): p is { i: number; c: number } => p != null);
@@ -136,10 +155,17 @@ function Detail({ id }: { id: number }) {
               <dd>{f[k] == null ? "—" : kind === "pct" ? `${Number(f[k]).toFixed(1)}%` : String(f[k])}</dd>
             </div>
           ))}
+          {"printings" in f &&
+            CONTEXT_LABELS.map(([k, label, kind]) => (
+              <div key={k}>
+                <dt>{label}</dt>
+                <dd>{contextValue(f[k], kind)}</dd>
+              </div>
+            ))}
         </dl>
         {p.strategy === "model" && (
           <dl className="gg-mi-dl gg-mi-dl--compact">
-            {SCORE_LABELS.map(([k, label]) => (
+            {SCORE_LABELS.filter(([k, , optional]) => !optional || k in f).map(([k, label]) => (
               <div key={k}>
                 <dt>{label}</dt>
                 <dd>{f[k] == null ? "—" : `${k === "sPenalty" && Number(f[k]) > 0 ? "−" : ""}${Number(f[k]).toFixed(1)}`}</dd>

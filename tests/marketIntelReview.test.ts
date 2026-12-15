@@ -169,13 +169,13 @@ describe("one day's results", () => {
     { id: id(4), prices: [1500, 1600, 1900, ...flat(2000).slice(3)] }, // hits big, ranked low
     { id: id(5), prices: [2000, 2100, 2200, ...flat(2300).slice(3)] },
   ]);
-  const opts = { horizon: 7 as const, targetPct: 20, perDay: 2, perCard: 2, threshold: 55, current: DEFAULT_TUNING, processedOn: addDaysIso(D, 7) };
+  const opts = { horizon: 7 as const, targetPct: 20, perDay: 2, perCard: 2, current: DEFAULT_TUNING, processedOn: addDaysIso(D, 7) };
 
   it("picks like the live model: by score, threshold, at most 2 printings of a card", () => {
     expect(scoreWith(rows[3], DEFAULT_TUNING)!).toBeLessThan(55);
-    const picks = topPicks(rows, DEFAULT_TUNING, { perDay: 4, perCard: 2, threshold: 55 });
+    const picks = topPicks(rows, DEFAULT_TUNING, { perDay: 4, perCard: 2 });
     expect(picks.map((i) => rows[i].id)).toEqual([id(1), id(2), id(5)]); // card 3 is a third printing
-    expect(topPicks(rows, normalizeTuning({ ...DEFAULT_TUNING, skipInSpike: true }), { perDay: 4, perCard: 2, threshold: 55 })).not.toContain(4);
+    expect(topPicks(rows, normalizeTuning({ ...DEFAULT_TUNING, skipInSpike: true }), { perDay: 4, perCard: 2 })).not.toContain(4);
     expect(topRisers(rows, { perDay: 2, perCard: 2 }).map((i) => rows[i].id)).toEqual([id(5), id(1)]);
   });
 

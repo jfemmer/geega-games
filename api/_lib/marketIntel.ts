@@ -22,7 +22,9 @@ import {
   cooldownKey,
   emergingTrends,
   modelParamsFrom,
-  parseMarketLine,
+  addRelease,
+  parseBulkLine,
+  type OracleReleases,
   selectControls,
   selectModel,
   selectMomentum,
@@ -161,6 +163,8 @@ export interface MiRunOptions {
   retrySourcing?: boolean;
   /** For tests: milliseconds since the run started. */
   elapsed?: () => number;
+  /** For tests: today's UTC date (YYYY-MM-DD), for telling a stale Scryfall file from today's. */
+  utcToday?: () => string;
 }
 
 export type MiRunOutcome =
@@ -246,11 +250,16 @@ export async function runMarketIntel(options: MiRunOptions): Promise<MiRunOutcom
     // 2. Today's prices and card details.
     const today = new Map<string, Prices>();
     const meta = new Map<string, PrintingMeta>();
+    // Every paper printing's release date per card, priced or not (an
+    // upcoming set's previewed cards have no price yet but announce a reprint).
+    const releases: OracleReleases = new Map();
     const res = await fetchImpl(source.downloadUri, { headers: { "User-Agent": USER_AGENT } });
     if (!res.ok || !res.body) throw new Error(`Scryfall's bulk data download failed (${res.status}).`);
     for await (const line of bulkFileLines(res.body)) {
-      const parsed = parseMarketLine(line);
+      const parsed = parseBulkLine(line);
       if (!parsed) continue;
+      addRelease(releases, parsed.meta);
+      if (!parsed.prices) continue;
       today.set(parsed.meta.id, parsed.prices);
       meta.set(parsed.meta.id, parsed.meta);
     }
@@ -284,7 +293,7 @@ export async function runMarketIntel(options: MiRunOptions): Promise<MiRunOutcom
 
     // 4. Score and pick.
     const params = modelParamsFrom(settings);
-    const cands = analyzeMarket(history, meta, priceDate, params);
+    const cands = analyzeMarket(history, meta, priceDate, params, releases);
     const vp = versionParams(params);
     const [modelV, momentumV, controlV] = await Promise.all([
       db.rpc<{ id: number }>("mi_model_version", {
@@ -292,7 +301,7 @@ export async function runMarketIntel(options: MiRunOptions): Promise<MiRunOutcom
         code: MODEL_CODE,
         params: vp.model,
         description: params.weights
-          ? `Heuristic score with weights adopted from the ${settings.modelTuning?.reviewDate ?? ""} Daily Review: ${settings.modelTuning?.label ?? "custom"}.`.slice(0, 500)
+          ? `Heuristic score with weights ${settings.modelTuning?.auto ? "the model chose itself (self-tuning) from" : "adopted from"} the ${settings.modelTuning?.reviewDate ?? ""} Daily Review: ${settings.modelTuning?.label ?? "custom"}.`.slice(0, 500)
           : "Heuristic score: persistence, breadth, finish, acceleration, steadiness, early-stage.",
       }),
       db.rpc<{ id: number }>("mi_model_version", { strategy: "momentum", code: MOMENTUM_CODE, params: vp.momentum, description: "Biggest 7-day risers." }),
@@ -314,7 +323,7 @@ export async function runMarketIntel(options: MiRunOptions): Promise<MiRunOutcom
     // Scryfall's file is more than a day old (an outage on their side), the
     // database would refuse predictions for it, so none are made today —
     // checkpoints and exits below still run.
-    const utcToday = new Date().toISOString().slice(0, 10);
+    const utcToday = options.utcToday?.() ?? new Date().toISOString().slice(0, 10);
     const stalePrices = priceDate < addDaysIso(utcToday, -1);
     const predictions = stalePrices ? [] : [
       ...modelPicks.map((c) => predictionRow("model", modelV.id, c, params)),
@@ -349,13 +358,23 @@ export async function runMarketIntel(options: MiRunOptions): Promise<MiRunOutcom
         blob,
         history,
         meta,
+        releases,
         priceDate,
         cands,
         params,
         adopted: settings.modelTuning,
+        autoTune: settings.autoTune,
         outOfTime: () => elapsed() > REVIEW_DEADLINE_MS,
       });
-      review = { status: r.status, backfilled: r.backfilled, processed: r.processed, horizon: r.horizon, suggestion: r.suggestion };
+      review = {
+        status: r.status,
+        backfilled: r.backfilled,
+        processed: r.processed,
+        horizon: r.horizon,
+        suggestion: r.suggestion,
+        learned: r.learned,
+        ...(r.autoChange ? { autoChange: r.autoChange } : {}),
+      };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       console.warn("[marketIntel] daily review failed", msg);

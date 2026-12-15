@@ -12,8 +12,11 @@ import {
   REVIEW_MAX_P,
   REVIEW_MIN_GAIN_PTS,
   REVIEW_MIN_PICKS,
+  SELF_TUNE_MIN_DAYS,
+  UNDO_BLOCK_DAYS,
   VARIANT_STATUS_LABELS,
   pctText,
+  type ReviewChange,
   type ReviewReport,
   type ReviewSignalRow,
   type VariantStatus,
@@ -25,8 +28,10 @@ import { day, money } from "./miFormat";
 
 // Market Intelligence → Daily Review: what made predictions work, learned
 // each morning from every card the model scored; whether a different
-// weighting would have picked better; and, once one is proven, a button to
-// start using it (the only way the model changes).
+// weighting (including one fitted to the data) would have picked better; and
+// self-tuning: with it on, the model adopts a proven setting itself and goes
+// back if a change does worse. Off, a proven setting waits for the owner's
+// "Start using it".
 
 const STATUS_TONES: Record<VariantStatus, BadgeTone> = {
   proven: "success",
@@ -54,6 +59,138 @@ function Reasons({ items }: { items: string[] }) {
 
 function rate(hits: number, n: number) {
   return n > 0 ? hits / n : null;
+}
+
+/** Exactly what a change does to the weights, one line each. */
+function ChangeList({ lines, label }: { lines?: string[]; label: string }) {
+  if (!lines || lines.length === 0) return null;
+  return (
+    <ul className="gg-mi-changelist" aria-label={label}>
+      {lines.map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
+  );
+}
+
+const CHANGE_KINDS: Record<ReviewChange["kind"], string> = {
+  adopted: "Changed to",
+  reverted: "Went back to",
+  reset: "Reset to",
+};
+
+/** Self-tuning: on or off, what changed today, what it has learned, and every change so far. */
+function SelfTuning({ r }: { r: ReviewReport }) {
+  const st = r.selfTuning;
+  if (!st) return null;
+  const learning = r.learning;
+  return (
+    <SectionCard
+      title="Self-tuning"
+      action={<Badge tone={st.on ? "success" : "neutral"}>{st.on ? "On" : "Off"}</Badge>}
+      className="gg-mi-selftune"
+    >
+      {r.autoChange && (
+        <div className="gg-mi-callout" role="status">
+          <p>
+            <strong>{r.autoChange.kind === "reverted" ? "The model went back by itself today." : "The model changed itself today."}</strong> It now
+            uses <strong>{r.autoChange.label}</strong> from the next run
+            {r.autoChange.rate != null && r.autoChange.currentRate != null
+              ? `: ${pctText(r.autoChange.rate)} of its picks reached the target vs ${pctText(r.autoChange.currentRate)}.`
+              : "."}
+          </p>
+          {r.autoChange.details && r.autoChange.details.length > 0 && (
+            <>
+              <p className="gg-mi-callout__sub">What changed:</p>
+              <ChangeList lines={r.autoChange.details} label="What changed today" />
+            </>
+          )}
+        </div>
+      )}
+      <p>
+        {st.on ? (
+          <>
+            The model adopts a setting the review has proven better by itself, at most once every {SELF_TUNE_MIN_DAYS} days, and goes back to the
+            previous weights as soon as they prove better than a change.
+            {st.nextPossible && !r.autoChange && ` The next change can happen from ${day(st.nextPossible)}.`}
+          </>
+        ) : (
+          <>Off: proven settings are only suggested, and the model changes when you start one. Turn it on in Settings.</>
+        )}
+      </p>
+
+      <h3 className="gg-mi-h3">What it has learned</h3>
+      {r.learned ? (
+        <>
+          <p>
+            Fitted to {r.learned.examples.toLocaleString("en-US")} graded cards ({r.learned.hits.toLocaleString("en-US")} reached the target) at{" "}
+            {r.learned.horizon}-day results
+            {r.learned.usedContext ? ", including popularity, printings, Commander bans and reprints" : ", from price movement only so far"}. Compared with
+            the original model it would:
+          </p>
+          {r.learned.lines.length > 0 ? (
+            <ul className="gg-mi-sources">
+              {r.learned.lines.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="gg-muted">Keep the original weights.</p>
+          )}
+          <p className="gg-muted gg-mi-foot">
+            This is the &ldquo;Learned from the data&rdquo; row under Testing better settings. Each day it&rsquo;s tested on, it uses only what was known
+            before that day, so its results are what it would have done live.
+          </p>
+        </>
+      ) : learning ? (
+        <p className="gg-muted">
+          It starts learning once it has {learning.needExamples.toLocaleString("en-US")} graded cards with at least {learning.needHits} that reached the
+          target ({learning.examples.toLocaleString("en-US")} and {learning.hits.toLocaleString("en-US")} so far, at {learning.horizon}-day results). Each
+          day adds about 1,700.
+        </p>
+      ) : (
+        <p className="gg-muted">It starts learning once the first results are graded.</p>
+      )}
+
+      <h3 className="gg-mi-h3">Changes</h3>
+      {r.changes && r.changes.length > 0 ? (
+        <div className="gg-mi-tablewrap">
+          <table className="gg-table gg-mi-mini gg-mi-changes">
+            <caption className="gg-visually-hidden">Changes to the model's weights</caption>
+            <thead>
+              <tr>
+                <th scope="col">Date</th>
+                <th scope="col">Change</th>
+                <th scope="col">By</th>
+                <th scope="col" className="gg-mi-right gg-mi-hide-sm">Hit rate</th>
+              </tr>
+            </thead>
+            <tbody>
+              {r.changes.map((c) => (
+                <tr key={`${c.date}|${c.kind}|${c.toKey}`}>
+                  <th scope="row">{day(c.date)}</th>
+                  <td>
+                    {CHANGE_KINDS[c.kind]} {c.label}
+                    <ChangeList lines={c.details} label={`What changed on ${day(c.date)}`} />
+                  </td>
+                  <td>{c.auto ? "Self-tuning" : "You"}</td>
+                  <td className="gg-mi-right gg-mi-hide-sm">
+                    {c.rate != null && c.currentRate != null ? `${pctText(c.rate)} vs ${pctText(c.currentRate)}` : "—"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="gg-muted">None yet: the model still uses {r.current.label === "Original model (heuristic-v1)" ? "its original weights" : r.current.label}.</p>
+      )}
+      <p className="gg-muted gg-mi-foot">
+        Every change takes effect from the next run as a new model version; predictions already recorded keep theirs. A change that was undone isn&rsquo;t
+        made again for {UNDO_BLOCK_DAYS} days.
+      </p>
+    </SectionCard>
+  );
 }
 
 export function MiReview() {
@@ -143,10 +280,18 @@ export function MiReview() {
         {!isLatest && <p className="gg-mi-warn">This is an older review. Choose the latest to act on its suggestions.</p>}
       </SectionCard>
 
-      {r.suggestion && (
+      <SelfTuning r={r} />
+
+      {r.suggestion && !r.autoChange && (
         <SectionCard title="Suggested change" className="gg-mi-suggest">
           <p className="gg-mi-suggest__title">{r.suggestion.label}</p>
           <p className="gg-muted">{r.suggestion.description}</p>
+          {r.suggestion.changes && r.suggestion.changes.length > 0 && (
+            <>
+              <p className="gg-mi-callout__sub">What it would change:</p>
+              <ChangeList lines={r.suggestion.changes} label="What it would change" />
+            </>
+          )}
           <p>
             Over {r.suggestion.days} days of {r.suggestion.horizon}-day results, its top {r.perDay} picks a day reached {target}{" "}
             <strong>{pctText(rate(r.suggestion.hits, r.suggestion.picks))}</strong> of the time ({r.suggestion.hits} of {r.suggestion.picks}), vs{" "}
@@ -155,6 +300,9 @@ export function MiReview() {
             {Math.max(r.suggestion.pValue * 100, 0.1).toFixed(1)}%.
           </p>
           <p className="gg-muted">
+            {r.selfTuning?.on && r.selfTuning.nextPossible
+              ? `Self-tuning will start it by itself from ${day(r.selfTuning.nextPossible)} if it's still proven then (changes are at least ${SELF_TUNE_MIN_DAYS} days apart). `
+              : ""}
             Starting it makes a new model version from the next run. Predictions already recorded keep their version, results stay comparable, and
             you can go back to the original weights in Settings at any time.
           </p>
@@ -310,7 +458,7 @@ export function MiReview() {
                 </tbody>
               </table>
             </div>
-            <p className="gg-muted gg-mi-foot">A useful score hits more often as it goes up. Picks need 55 or more.</p>
+            <p className="gg-muted gg-mi-foot">A useful score hits more often as it goes up. Picks need {r.current.threshold ?? 55} or more.</p>
           </SectionCard>
 
           <SectionCard title="Testing better settings">
@@ -353,7 +501,8 @@ export function MiReview() {
             <p className="gg-muted gg-mi-foot">
               Each setting picks its own top {r.perDay} from the same cards every day. It&rsquo;s only suggested once it has {REVIEW_MIN_PICKS}+ picks,
               beats the current model by {REVIEW_MIN_GAIN_PTS}+ points with under a {REVIEW_MAX_P * 100}% chance of a fluke, and wins in both the older
-              and newer half of the days — so the model isn&rsquo;t changed on noise. After a change, the comparison starts over.
+              and newer half of the days — so the model isn&rsquo;t changed on noise. Going back to the previous weights needs less (2+ points, under a 5%
+              chance of a fluke): they were the model before. After a change, the comparison starts over.
             </p>
           </SectionCard>
 
@@ -458,8 +607,14 @@ function ReviewMethod({ report }: { report: ReviewReport }) {
           if any would have done better than the current model.
         </p>
         <p>
-          The model never changes by itself. A setting is only suggested once it&rsquo;s clearly and consistently better, and you decide whether to
-          start using it. Each change is a new model version, so every prediction stays tied to the exact rules that made it.
+          It also learns: every graded card is kept for 120 days, and a statistical fit (logistic regression) works out how much each signal really
+          raised the odds of a hit — including ones the original model ignores, like popularity in Commander, scarcity, Commander bans and reprints.
+          That fit becomes one more setting to test, held to the same proof as the others.
+        </p>
+        <p>
+          A setting is only suggested once it&rsquo;s clearly and consistently better. With self-tuning on, the model starts it by itself (at most once
+          every {SELF_TUNE_MIN_DAYS} days) and keeps testing the weights it replaced, going back if they prove better; with it off, you decide. Each
+          change is a new model version, so every prediction stays tied to the exact rules that made it. Nothing here buys, sells or changes prices.
         </p>
       </div>
     </details>

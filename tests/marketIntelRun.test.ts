@@ -4,6 +4,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { PGlite } from "@electric-sql/pglite";
 import { HISTORY_PATH, readReport, runMarketIntel, type MiBlob, type MiDb } from "../api/_lib/marketIntel";
 import { decodeHistory } from "../api/_lib/marketIntelHistory";
+import { decodeExamples, examplesPath } from "../api/_lib/marketIntelLearn";
 import { SnapshotBuilder, type Prices } from "../api/_lib/priceWatchCompare";
 import { accuracyView, inventoryView, overviewView, portfolioView, predictionsView, resultsView, reviewView, settingsView, trendsView } from "../api/_lib/marketIntelViews";
 import { addDaysIso } from "../src/admin/utils/marketIntel";
@@ -16,7 +17,7 @@ import { addDaysIso } from "../src/admin/utils/marketIntel";
 // a failed purchase-price lookup is retried alone, and the admin views read
 // it all back.
 
-const MIGRATION = ["20261209210000_market_intelligence.sql", "20261210180000_market_intel_results_sort.sql", "20261210200000_market_intel_review.sql"]
+const MIGRATION = ["20261209210000_market_intelligence.sql", "20261210180000_market_intel_results_sort.sql", "20261210200000_market_intel_review.sql", "20261215120000_market_intel_self_tuning.sql"]
   .map((f) => readFileSync(new URL(`../supabase/migrations/${f}`, import.meta.url), "utf8"))
   .join("\n");
 const STANDINS = `
@@ -104,8 +105,29 @@ for (let n = 10; n < 70; n++) {
 }
 const pricesOn = (i: number) => new Map(cards.map((c) => [id(c.n), [...c.price(i), null] as Prices]));
 
+/** Card context: Rising Star is popular in Commander, printed three times, and has a reprint announced (an unpriced printing, below). */
+const CONTEXT: Record<number, Record<string, unknown>> = {
+  1: { released_at: "2019-01-25", edhrec_rank: 300 },
+  2: { released_at: "2021-04-23", edhrec_rank: 300 },
+  3: { released_at: "2024-02-09", edhrec_rank: 300 },
+  6: { released_at: "1994-04-01", reserved: true, legalities: { commander: "banned" } },
+};
+const ANNOUNCED_REPRINT = JSON.stringify({
+  object: "card",
+  id: "aaaaaaaa-0000-4000-8000-000000000007",
+  oracle_id: ORACLE_A,
+  name: "Rising Star",
+  set: "new",
+  set_name: "Next Set",
+  collector_number: "7",
+  rarity: "rare",
+  games: ["paper"],
+  released_at: "2027-02-05",
+  prices: { usd: null, usd_foil: null },
+});
+
 function bulkLines(i: number, only?: number): string {
-  return cards
+  const lines = cards
     .slice(0, only ?? cards.length)
     .map((c) => {
       const [usd, foil] = c.price(i);
@@ -121,9 +143,10 @@ function bulkLines(i: number, only?: number): string {
         games: ["paper"],
         tcgplayer_id: 50_000 + c.n,
         prices: { usd: usd == null ? null : (usd / 100).toFixed(2), usd_foil: foil == null ? null : (foil / 100).toFixed(2) },
+        ...CONTEXT[c.n],
       });
-    })
-    .join("\n");
+    });
+  return [...lines, ...(only == null ? [ANNOUNCED_REPRINT] : [])].join("\n");
 }
 
 let ckStatus = 200;
@@ -157,7 +180,8 @@ function fetchFor(i: number): typeof fetch {
 
 const run = (i: number) => {
   now = day(i);
-  return runMarketIntel({ trigger: "schedule", db, blob, fetchImpl: fetchFor(i), minExpectedPrintings: 10 });
+  // The test's own calendar (the job refuses predictions for a Scryfall file more than a day older than "today").
+  return runMarketIntel({ trigger: "schedule", db, blob, fetchImpl: fetchFor(i), minExpectedPrintings: 10, utcToday: () => now });
 };
 const q = async (sql: string, params?: unknown[]) => (await pg.query<Row>(sql, params)).rows;
 
@@ -331,6 +355,26 @@ describe("the daily review", () => {
     expect(runs.find((r) => r.d === day(6))!.review).toMatchObject({ status: "completed", processed: 1 }); // day -1's 7 days
     expect(runs.find((r) => r.d === day(7))!.review).toMatchObject({ status: "completed", processed: 1 }); // day 0's
     expect(runs.every((r) => r.review.status === "completed")).toBe(true);
+    // Far too few cards to learn from yet; nothing changed by itself.
+    expect(runs.at(-1)!.review).toMatchObject({ learned: 0 });
+    expect(runs.every((r) => r.review.autoChange == null)).toBe(true);
+  });
+
+  it("records what it knew about each card, and keeps every graded card to learn from", async () => {
+    const snap = JSON.parse(gunzipSync(files.get(`market-intel/review/candidates/${day(10)}.json.gz`)!).toString());
+    const star = snap.rows.find((r: Row) => r.id === id(1));
+    // EDHREC 300, 3 printings so far, not reserved, legal, a reprint announced, none in the last 60 days.
+    expect(star.x).toEqual([300, 3, 0, 0, 1, 0]);
+    const examples = decodeExamples(files.get(examplesPath(7)) ?? null, 7);
+    expect(examples.dates.sort()).toEqual([day(-1), day(0), day(1), day(2), day(3)]);
+    const stats = JSON.parse(gunzipSync(files.get("market-intel/review/stats-v1.json.gz")!).toString());
+    const graded = stats.days.filter((r: Row) => r.h === 7).reduce((n: number, r: Row) => n + r.rising[0], 0);
+    expect(examples.day).toHaveLength(graded);
+    // The predictions keep it too (the model's version is unchanged: the new signals weigh nothing yet).
+    const [p] = await q("select features from public.mi_predictions where strategy = 'model' and scryfall_id = $1 order by id desc limit 1", [id(1)]);
+    expect(p.features).toMatchObject({ edhrecRank: 300, printings: 3, reprintSoon: 1, recentReprint: 0 });
+    expect(p.features).not.toHaveProperty("sDemand");
+    expect((await q("select count(*)::int n from public.mi_model_versions where strategy = 'model'"))[0].n).toBe(1);
   });
 
   it("writes the day's review and serves it", async () => {
@@ -347,6 +391,10 @@ describe("the daily review", () => {
     expect(r.upcoming).toEqual(["14-day results start Dec 23.", "30-day results start Jan 8."]);
     expect(r.winners.some((w) => w.cardName === "Rising Star" || w.cardName === "Big Riser")).toBe(true);
     expect(r.lessons[0]).toMatch(/^Over 5 days of 7-day results, the model's top 3 a day reached \+20%/);
+    expect(r.selfTuning).toMatchObject({ on: true, lastChange: null, nextPossible: null });
+    expect(r.learned).toBeNull();
+    expect(r.learning).toMatchObject({ horizon: 7, needExamples: 3000 });
+    expect(r.current.threshold).toBe(55);
     // An older review stays readable.
     expect((await reviewView({ db, blob }, { date: day(5) })).report!.date).toBe(day(5));
   });

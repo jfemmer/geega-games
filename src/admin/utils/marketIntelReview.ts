@@ -10,13 +10,16 @@
 // would have picked better — which the owner can then choose to adopt.
 
 import {
+  DEFAULT_SCORE_THRESHOLD,
   DEFAULT_TUNING,
+  PENALTY_PARTS,
   SCORE_PARTS,
   normalizeTuning,
   type MiFinish,
   type MiOutcome,
   type MiStage,
   type ModelTuning,
+  type PenaltyPart,
   type ScorePart,
 } from "./marketIntel.js";
 
@@ -29,6 +32,11 @@ export const REVIEW_MIN_PICKS = 200;
 export const REVIEW_MIN_GAIN_PTS = 3;
 export const REVIEW_MIN_GAIN_RATIO = 1.15;
 export const REVIEW_MAX_P = 0.01;
+/** Self-tuning changes the model at most this often (going back to the previous weights can happen any time it's proven). */
+export const SELF_TUNE_MIN_DAYS = 14;
+/** The learned setting needs this many graded cards (and hits) to fit. */
+export const LEARN_MIN_EXAMPLES = 3000;
+export const LEARN_MIN_HITS = 60;
 
 /* ------------------------------------------------------------------ *
  * Settings the review tests against the current model
@@ -42,6 +50,9 @@ export interface TuningVariant {
 }
 
 const PART_NAMES: Record<ScorePart, { more: string; less: string; what: string }> = {
+  demand: { more: "More weight on popular Commander cards", less: "Ignore popularity", what: "how popular it is in Commander decks (EDHREC)" },
+  scarcity: { more: "More weight on scarce cards", less: "Ignore scarcity", what: "being on the Reserved List or having few printings" },
+  banned: { more: "More weight on cards banned in Commander", less: "Ignore Commander bans", what: "being banned in Commander (an unban would send it up)" },
   persistence: { more: "More weight on rising day after day", less: "Ignore how many days it rose", what: "how many of the last 7 days it rose" },
   breadth: { more: "More weight on other printings rising", less: "Ignore other printings", what: "other printings of the card rising too" },
   finish: { more: "More weight on the other finish rising", less: "Ignore the other finish", what: "the card's other finish (foil or nonfoil) rising too" },
@@ -50,8 +61,10 @@ const PART_NAMES: Record<ScorePart, { more: string; less: string; what: string }
   early: { more: "More weight on catching it early", less: "Ignore how early it is", what: "being up only 5–40% on the week (still early)" },
 };
 
+/** ×by; a signal not weighted yet starts at 10 points when "doubled". */
 function scalePart(t: ModelTuning, part: ScorePart, by: number): ModelTuning {
-  return normalizeTuning({ ...t, weights: { ...t.weights, [part]: t.weights[part] * by } });
+  const now = t.weights[part] ?? 0;
+  return normalizeTuning({ ...t, weights: { ...t.weights, [part]: by > 1 && now === 0 ? 10 : now * by } });
 }
 
 export const TUNING_VARIANTS: readonly TuningVariant[] = [
@@ -76,6 +89,16 @@ export const TUNING_VARIANTS: readonly TuningVariant[] = [
     apply: (t) => normalizeTuning({ ...t, weights: { ...t.weights, manyDownDays: t.weights.manyDownDays * 2, longFall: t.weights.longFall * 2 } }),
   },
   {
+    id: "reprint_penalty",
+    label: "Penalize reprints",
+    description: "Takes points off cards with a new printing announced or released in the last 60 days (or doubles those penalties).",
+    apply: (t) =>
+      normalizeTuning({
+        ...t,
+        weights: { ...t.weights, reprintSoon: Math.max((t.weights.reprintSoon ?? 0) * 2, 15), recentReprint: Math.max((t.weights.recentReprint ?? 0) * 2, 10) },
+      }),
+  },
+  {
     id: "skip_spikes",
     label: "Skip cards already spiking",
     description: "Never picks a card already up 40%+ on the week or 25%+ in 3 days; the next-best cards take their place.",
@@ -87,7 +110,19 @@ export function variantById(id: string): TuningVariant | undefined {
   return TUNING_VARIANTS.find((v) => v.id === id);
 }
 
-/** What a tuning changes from the original model, in words (for Settings). */
+/** The settings the review builds itself rather than from the fixed list. */
+export const LEARNED_VARIANT = {
+  id: "learned",
+  label: "Learned from the data",
+  description: "Weights fitted to every graded card so far (how much each signal actually raised the odds of a hit), using only what was known on the day it picks for.",
+};
+export const PREVIOUS_VARIANT = {
+  id: "previous",
+  label: "Go back to the previous weights",
+  description: "The weights in use before the last change, still tested every day so a change that does worse can be undone.",
+};
+
+/** What a tuning changes from the original model, in words (for Settings and the review). */
 export function describeTuning(t: ModelTuning | null | undefined): string[] {
   if (!t) return [];
   const n = normalizeTuning(t);
@@ -96,12 +131,46 @@ export function describeTuning(t: ModelTuning | null | undefined): string[] {
   for (const k of SCORE_PARTS) {
     const was = d[k];
     const now = n.weights[k];
-    if (Math.abs(now - was) >= 0.5) out.push(`${PART_LABELS[k]}: ${now.toFixed(0)} points (was ${was})`);
+    if (Math.abs(now - was) >= 0.5) out.push(`${PART_LABELS[k]}: ${now.toFixed(0)} point${now.toFixed(0) === "1" ? "" : "s"} (was ${was})`);
   }
-  if (Math.abs(n.weights.manyDownDays - d.manyDownDays) >= 0.5 || Math.abs(n.weights.longFall - d.longFall) >= 0.5) {
-    out.push(`Penalties: −${n.weights.manyDownDays.toFixed(0)} for 3+ down days, −${n.weights.longFall.toFixed(0)} for a 30-day fall (were −${d.manyDownDays} and −${d.longFall})`);
+  for (const k of PENALTY_PARTS) {
+    const was = d[k];
+    const now = n.weights[k];
+    const pts = (v: number) => (Math.round(v) === 0 ? "none" : `−${v.toFixed(0)}`);
+    if (Math.abs(now - was) >= 0.5) out.push(`${PENALTY_LABELS[k]}: ${pts(now)} (was ${pts(was)})`);
   }
+  if (n.threshold != null) out.push(`Picks need a score of ${n.threshold} (was ${DEFAULT_SCORE_THRESHOLD})`);
   if (n.skipInSpike) out.push("Skips cards already spiking");
+  return out;
+}
+
+/**
+ * What changes going from one set of weights to another, in words, biggest
+ * changes first: "Other printings rising: 33 → 47 points", "Reprint
+ * announced: no penalty → −22", "Score needed for a pick: 55 → 60".
+ */
+export function diffTuning(from: ModelTuning | null | undefined, to: ModelTuning): string[] {
+  const a = normalizeTuning(from ?? DEFAULT_TUNING);
+  const b = normalizeTuning(to);
+  const lines: { size: number; text: string }[] = [];
+  const pts = (v: number) => `${v.toFixed(0)} point${v.toFixed(0) === "1" ? "" : "s"}`;
+  for (const k of SCORE_PARTS) {
+    const was = a.weights[k];
+    const now = b.weights[k];
+    if (Math.abs(now - was) >= 0.5) lines.push({ size: Math.abs(now - was), text: `${PART_LABELS[k]}: ${was.toFixed(0)} → ${pts(now)}` });
+  }
+  const pen = (v: number) => (Math.round(v) === 0 ? "no penalty" : `−${v.toFixed(0)}`);
+  for (const k of PENALTY_PARTS) {
+    const was = a.weights[k];
+    const now = b.weights[k];
+    if (Math.abs(now - was) >= 0.5) lines.push({ size: Math.abs(now - was), text: `${PENALTY_LABELS[k]}: ${pen(was)} → ${pen(now)}` });
+  }
+  lines.sort((x, y) => y.size - x.size);
+  const out = lines.map((l) => l.text);
+  const ta = a.threshold ?? DEFAULT_SCORE_THRESHOLD;
+  const tb = b.threshold ?? DEFAULT_SCORE_THRESHOLD;
+  if (ta !== tb) out.push(`Score needed for a pick: ${ta} → ${tb}`);
+  if (a.skipInSpike !== b.skipInSpike) out.push(b.skipInSpike ? "Now skips cards already spiking" : "No longer skips cards already spiking");
   return out;
 }
 
@@ -112,6 +181,16 @@ export const PART_LABELS: Record<ScorePart, string> = {
   acceleration: "Recent speed-up",
   steadiness: "Smooth climb",
   early: "Still early",
+  demand: "Popular in Commander",
+  scarcity: "Reserved List or few printings",
+  banned: "Banned in Commander",
+};
+
+export const PENALTY_LABELS: Record<PenaltyPart, string> = {
+  manyDownDays: "3+ down days in the week",
+  longFall: "Fell 25%+ over 30 days",
+  reprintSoon: "Reprint announced",
+  recentReprint: "Reprinted in the last 60 days",
 };
 
 /* ------------------------------------------------------------------ *
@@ -133,6 +212,13 @@ export interface ReviewFacts {
   rarity: string | null;
   finish: MiFinish;
   stage: MiStage;
+  /** Card context (absent on days saved before the review recorded it). */
+  edhrecRank?: number | null;
+  printings?: number;
+  reserved?: boolean;
+  banned?: boolean;
+  reprintSoon?: boolean;
+  recentReprint?: boolean;
 }
 
 export interface ReviewBucket {
@@ -278,6 +364,54 @@ export const REVIEW_SIGNALS: readonly ReviewSignal[] = [
     of: (f) => f.finish,
   },
   {
+    id: "popularity",
+    label: "Popularity in Commander (EDHREC)",
+    buckets: [
+      b("top", "Top 1,000", "Cards in the top 1,000 on EDHREC"),
+      b("mid", "1,000–5,000", "Cards ranked 1,000–5,000 on EDHREC"),
+      b("low", "5,000–20,000", "Cards ranked 5,000–20,000 on EDHREC"),
+      b("none", "Rarely played", "Cards rarely played in Commander"),
+    ],
+    of: (f) => {
+      if (f.edhrecRank === undefined) return null;
+      const r = f.edhrecRank;
+      return r == null || r > 20_000 ? "none" : r > 5_000 ? "low" : r > 1_000 ? "mid" : "top";
+    },
+  },
+  {
+    id: "printings",
+    label: "Printings",
+    buckets: [
+      b("reserved", "Reserved List", "Reserved List cards"),
+      b("1", "Only one", "Cards with a single printing"),
+      b("2-3", "2–3", "Cards with 2–3 printings"),
+      b("4-9", "4–9", "Cards with 4–9 printings"),
+      b("10+", "10 or more", "Cards with 10+ printings"),
+    ],
+    of: (f) => {
+      if (f.printings === undefined) return null;
+      if (f.reserved) return "reserved";
+      const n = f.printings;
+      return n >= 10 ? "10+" : n >= 4 ? "4-9" : n >= 2 ? "2-3" : "1";
+    },
+  },
+  {
+    id: "commanderBanned",
+    label: "Banned in Commander",
+    buckets: [b("yes", "Yes", "Cards banned in Commander"), b("no", "No", "Cards legal in Commander")],
+    of: (f) => (f.banned === undefined ? null : f.banned ? "yes" : "no"),
+  },
+  {
+    id: "reprint",
+    label: "Reprints",
+    buckets: [
+      b("soon", "New printing announced", "Cards with a new printing announced"),
+      b("recent", "Reprinted in the last 60 days", "Cards reprinted in the last 60 days"),
+      b("none", "Neither", "Cards with no recent or announced reprint"),
+    ],
+    of: (f) => (f.reprintSoon === undefined ? null : f.reprintSoon ? "soon" : f.recentReprint ? "recent" : "none"),
+  },
+  {
     id: "stage",
     label: "Stage",
     buckets: [b("pre_spike", "Before a spike", "Cards still early (before a spike)"), b("in_spike", "During a spike", "Cards already spiking")],
@@ -407,6 +541,8 @@ export interface ReviewSuggestion {
   currentHits: number;
   pValue: number;
   tuning: ModelTuning;
+  /** What starting it would change, in words (absent on reviews written before this was recorded). */
+  changes?: string[];
 }
 
 export interface ReviewWinner {
@@ -440,6 +576,45 @@ export interface ReviewMiss {
   reasons: string[];
 }
 
+/** A change to the model's weights (the review's change history). */
+export interface ReviewChange {
+  /** Price day it was made on (it takes effect from the next run). */
+  date: string;
+  /** adopted: a proven setting; reverted: back to the weights before the last change; reset: back to the original (owner). */
+  kind: "adopted" | "reverted" | "reset";
+  /** True when the model changed itself (self-tuning). */
+  auto: boolean;
+  variant: string;
+  /** What the model uses after the change. */
+  label: string;
+  fromKey: string;
+  toKey: string;
+  /** The evidence: window, and hit rates of the new setting and the one it replaced (0–1). */
+  horizon: number | null;
+  rate: number | null;
+  currentRate: number | null;
+  /** Exactly what changed, in words ("Other printings rising: 33 → 47 points"). */
+  details?: string[];
+}
+
+/** Self-tuning won't make a change it (or the owner) undid within this many days. */
+export const UNDO_BLOCK_DAYS = 60;
+/** Going back to the previous weights needs less proof than a new setting: it was the model before. */
+export const REVERT_MIN_GAIN_PTS = 2;
+export const REVERT_MAX_P = 0.05;
+
+export interface ReviewLearned {
+  tuning: ModelTuning;
+  horizon: ReviewHorizon;
+  /** Graded cards it was fitted to. */
+  examples: number;
+  hits: number;
+  /** True when popularity, printings, Commander status and reprints were part of the fit. */
+  usedContext: boolean;
+  /** What it does differently from the original model, in words. */
+  lines: string[];
+}
+
 export interface ReviewReport {
   v: 1;
   /** The price day this review was made on. */
@@ -461,13 +636,32 @@ export interface ReviewReport {
   calibration: { band: string; label: string; n: number; hits: number; rate: number | null }[];
   variants: ReviewVariantRow[];
   suggestion: ReviewSuggestion | null;
-  current: { label: string; variant: string | null; adoptedAt: string | null; comparingSince: string | null };
+  current: {
+    label: string;
+    variant: string | null;
+    adoptedAt: string | null;
+    comparingSince: string | null;
+    /** The score picks need (absent on reviews written before thresholds could change: 55). */
+    threshold?: number;
+    /** True when the model chose these weights itself. */
+    auto?: boolean;
+  };
   winners: ReviewWinner[];
   misses: ReviewMiss[];
   /** The current model's top picks' hit rate by week of the day they were scored. */
   trend: { weekOf: string; picks: number; hits: number }[];
   /** The few headline sentences. */
   lessons: string[];
+  /** Self-tuning: on/off, the last change and the earliest the next can happen. */
+  selfTuning?: { on: boolean; lastChange: string | null; nextPossible: string | null };
+  /** The learned setting's current weights (null until it has enough graded cards). */
+  learned?: ReviewLearned | null;
+  /** How far the learning step is from having enough graded cards. */
+  learning?: { horizon: number; examples: number; hits: number; needExamples: number; needHits: number };
+  /** Model changes, newest first. */
+  changes?: ReviewChange[];
+  /** Set when the model changed itself on this review's run. */
+  autoChange?: ReviewChange | null;
 }
 
 export const VARIANT_STATUS_LABELS: Record<VariantStatus, string> = {

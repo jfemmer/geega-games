@@ -14,7 +14,7 @@ import type { MiBlob, MiDb } from "../api/_lib/marketIntel";
 let state: FakeState = createFakeState();
 vi.mock("../api/_lib/supabaseAdmin.js", () => ({ getSupabaseAdmin: () => createFakeSupabase(state) }));
 
-const MIGRATION = ["20261209210000_market_intelligence.sql", "20261210180000_market_intel_results_sort.sql", "20261210200000_market_intel_review.sql"]
+const MIGRATION = ["20261209210000_market_intelligence.sql", "20261210180000_market_intel_results_sort.sql", "20261210200000_market_intel_review.sql", "20261215120000_market_intel_self_tuning.sql"]
   .map((f) => readFileSync(new URL(`../supabase/migrations/${f}`, import.meta.url), "utf8"))
   .join("\n");
 let pg: PGlite;
@@ -37,7 +37,8 @@ vi.mock("../api/_lib/marketIntel.js", async (importOriginal) => {
 });
 
 const { default: handler } = await import("../api/admin/market-intel.ts");
-const { DEFAULT_TUNING } = await import("../src/admin/utils/marketIntel");
+const { DEFAULT_TUNING, tuningKey } = await import("../src/admin/utils/marketIntel");
+const { readChanges } = await import("../api/_lib/marketIntelReview");
 const { variantById } = await import("../src/admin/utils/marketIntelReview");
 const { default: cron } = await import("../api/market-intel/process.ts");
 
@@ -143,10 +144,40 @@ describe("settings", () => {
   it("saves valid settings and audits the change", async () => {
     const res = await call("PUT", { body: { settings: valid } });
     expect(res.statusCode).toBe(200);
-    expect(res.body.settings).toEqual({ ...valid, modelTuning: null });
+    expect(res.body.settings).toEqual({ ...valid, autoTune: true, modelTuning: null });
     expect(state.tables.admin_audit_log).toHaveLength(1);
     expect(state.tables.admin_audit_log[0]).toMatchObject({ action: "market_intel.settings_changed", actor_role: "admin" });
     expect((state.tables.admin_audit_log[0].after as Record<string, unknown>).newModelVersion).toBe(true);
+  });
+
+  it("turns self-tuning off and back on (it's on by default)", async () => {
+    expect((await call("GET", { query: { view: "settings" } })).body.settings.autoTune).toBe(true);
+    const off = await call("PUT", { body: { settings: { ...valid, autoTune: false } } });
+    expect(off.statusCode).toBe(200);
+    expect(off.body.settings.autoTune).toBe(false);
+    expect((await pg.query<{ a: boolean }>("select auto_tune a from public.mi_settings")).rows[0].a).toBe(false);
+    expect((await call("PUT", { body: { settings: { ...valid, autoTune: "yes" } } })).statusCode).toBe(400);
+    // A form that doesn't know about self-tuning (an older open tab) leaves it as it is.
+    expect((await call("PUT", { body: { settings: valid } })).body.settings.autoTune).toBe(false);
+    const on = await call("PUT", { body: { settings: { ...valid, autoTune: true } } });
+    expect(on.body.settings.autoTune).toBe(true);
+  });
+
+  it("says so when the database can't save the self-tuning switch yet", async () => {
+    // The site's code deployed before the migration: the rollback puts the database back as it was.
+    const sql = (path: string) => readFileSync(new URL(`../supabase/${path}`, import.meta.url), "utf8");
+    await pg.exec(sql("rollbacks/20261215120000_market_intel_self_tuning.down.sql"));
+    try {
+      const s = (await call("GET", { query: { view: "settings" } })).body.settings;
+      expect(s.autoTune).toBe(false); // never acts before the database has the switch
+      const res = await call("PUT", { body: { settings: { ...valid, autoTune: true } } });
+      expect(res.statusCode).toBe(503);
+      expect(res.body.message).toMatch(/database needs an update/);
+      expect((await call("PUT", { body: { settings: { ...valid, autoTune: false, minMarginPct: 21 } } })).statusCode).toBe(200); // unchanged switch: fine
+    } finally {
+      await pg.exec(sql("migrations/20261215120000_market_intel_self_tuning.sql"));
+    }
+    expect((await call("GET", { query: { view: "settings" } })).body.settings.autoTune).toBe(true);
   });
 
   it("refuses invalid settings with a reason", async () => {
@@ -308,7 +339,13 @@ describe("daily review", () => {
     expect(res.body.settings.modelTuning.tuning).toEqual(variantById("breadth_up")!.apply(DEFAULT_TUNING));
     expect(state.tables.admin_audit_log[0]).toMatchObject({ action: "market_intel.model_adopted", actor_role: "admin" });
     const row = (await pg.query<{ w: Record<string, unknown> }>("select model_weights w from public.mi_settings")).rows[0];
-    expect(row.w).toMatchObject({ variant: "breadth_up" });
+    expect(row.w).toMatchObject({ variant: "breadth_up", previous: null, previousLabel: "Original model (heuristic-v1)" });
+    expect((row.w.changes as string[])[0]).toBe("Other printings rising: 20 → 33 points");
+    // Logged to the change history (what self-tuning reads, too).
+    const changes = await readChanges(blob);
+    expect(changes[0]).toMatchObject({ date: "2026-12-20", kind: "adopted", auto: false, variant: "breadth_up", horizon: 14, rate: 0.2, currentRate: 0.05 });
+    expect(changes[0].fromKey).toBe(tuningKey(DEFAULT_TUNING));
+    expect(changes[0].details![0]).toBe("Other printings rising: 20 → 33 points");
   });
 
   it("keeps adopted weights when the settings form is saved, and can go back to the original", async () => {
@@ -321,5 +358,9 @@ describe("daily review", () => {
     expect(reset.body.settings.modelTuning).toBeNull();
     expect(state.tables.admin_audit_log.map((a) => a.action)).toEqual(["market_intel.settings_changed", "market_intel.model_reset"]);
     expect((await call("POST", { body: { action: "reset_model" } })).statusCode).toBe(409);
+    // Self-tuning won't redo what the owner reset for 60 days.
+    const [reset1] = await readChanges(blob);
+    expect(reset1).toMatchObject({ kind: "reset", auto: false, toKey: tuningKey(DEFAULT_TUNING), fromKey: tuningKey(variantById("breadth_up")!.apply(DEFAULT_TUNING)) });
+    expect(reset1.details![0]).toBe("Other printings rising: 33 → 20 points");
   });
 });

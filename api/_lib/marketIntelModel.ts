@@ -3,6 +3,7 @@ import { priceStringToCents } from "../../src/admin/services/scryfall.js";
 import type { Prices } from "./priceWatchCompare.js";
 import { KINDS, type PriceHistory } from "./marketIntelHistory.js";
 import {
+  DEFAULT_SCORE_THRESHOLD,
   DEFAULT_SCORE_WEIGHTS,
   MI_FINISHES,
   MI_WINDOW_DAYS,
@@ -76,6 +77,14 @@ export interface PrintingMeta {
   tcgplayerEtchedId: number | null;
   /** False for tokens, emblems and oversized cards: tracked, never predicted. */
   predictable: boolean;
+  /** Release date (YYYY-MM-DD). */
+  released?: string | null;
+  /** Banned in Commander. */
+  commanderBanned?: boolean;
+  /** On the Reserved List (never reprinted). */
+  reserved?: boolean;
+  /** EDHREC popularity rank (1 = in the most Commander decks). */
+  edhrecRank?: number | null;
 }
 
 interface BulkCard {
@@ -95,6 +104,10 @@ interface BulkCard {
   tcgplayer_etched_id?: number;
   card_faces?: { oracle_id?: string }[];
   prices?: { usd?: string | null; usd_foil?: string | null; usd_etched?: string | null };
+  released_at?: string;
+  legalities?: { commander?: string };
+  reserved?: boolean;
+  edhrec_rank?: number;
 }
 
 const UNPREDICTABLE_LAYOUTS = new Set(["token", "double_faced_token", "emblem", "art_series"]);
@@ -102,8 +115,14 @@ const UNPREDICTABLE_LAYOUTS = new Set(["token", "double_faced_token", "emblem", 
 const clip = (v: string | undefined | null, max: number): string | null => (v ? v.slice(0, max) : null);
 const posInt = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : null);
 
-/** One line of the bulk file → the printing's details and USD prices, or null (same rules as the price alerts). */
-export function parseMarketLine(line: string): { meta: PrintingMeta; prices: Prices } | null {
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * One line of the bulk file → a paper printing's details and USD prices
+ * (null prices: not priced yet, e.g. a card from an upcoming set), or null
+ * when it isn't a paper card.
+ */
+export function parseBulkLine(line: string): { meta: PrintingMeta; prices: Prices | null } | null {
   let text = line.trim();
   if (text === "" || text === "[" || text === "]") return null;
   if (text.endsWith(",")) text = text.slice(0, -1);
@@ -123,7 +142,7 @@ export function parseMarketLine(line: string): { meta: PrintingMeta; prices: Pri
     priceStringToCents(card.prices?.usd_foil),
     priceStringToCents(card.prices?.usd_etched),
   ];
-  if (prices.every((p) => p == null || p <= 0)) return null;
+  const priced = !prices.every((p) => p == null || p <= 0);
   return {
     meta: {
       id: card.id.toLowerCase(),
@@ -136,8 +155,72 @@ export function parseMarketLine(line: string): { meta: PrintingMeta; prices: Pri
       tcgplayerId: posInt(card.tcgplayer_id),
       tcgplayerEtchedId: posInt(card.tcgplayer_etched_id),
       predictable: !UNPREDICTABLE_LAYOUTS.has(card.layout ?? "") && !card.oversized,
+      released: typeof card.released_at === "string" && ISO_DATE.test(card.released_at) ? card.released_at : null,
+      commanderBanned: card.legalities?.commander === "banned",
+      reserved: card.reserved === true,
+      edhrecRank: posInt(card.edhrec_rank),
     },
-    prices: prices.map((p) => (p != null && p > 0 ? p : null)) as Prices,
+    prices: priced ? (prices.map((p) => (p != null && p > 0 ? p : null)) as Prices) : null,
+  };
+}
+
+/** One line of the bulk file → the printing's details and USD prices, or null (same rules as the price alerts). */
+export function parseMarketLine(line: string): { meta: PrintingMeta; prices: Prices } | null {
+  const parsed = parseBulkLine(line);
+  return parsed && parsed.prices ? { meta: parsed.meta, prices: parsed.prices } : null;
+}
+
+/* ------------------------------------------------------------------ *
+ * Card context: printings and reprints, per card (oracle)
+ * ------------------------------------------------------------------ */
+
+/** Every paper printing's release date, per card (priced or not, so announced reprints count). */
+export type OracleReleases = Map<string, string[]>;
+
+export function addRelease(map: OracleReleases, meta: PrintingMeta): void {
+  if (!meta.oracleId || !meta.released || !meta.predictable) return;
+  const list = map.get(meta.oracleId);
+  if (list) list.push(meta.released);
+  else map.set(meta.oracleId, [meta.released]);
+}
+
+/** What the model knows about a card besides its price, on a day. */
+export interface CardContext {
+  edhrecRank: number | null;
+  /** Paper printings released by that day. */
+  printings: number;
+  reserved: boolean;
+  banned: boolean;
+  /** A new printing comes out within 90 days after the day (announced). */
+  reprintSoon: boolean;
+  /** A new printing came out within the 60 days before the day. */
+  recentReprint: boolean;
+}
+
+export function contextFor(m: PrintingMeta, releases: OracleReleases | undefined, day: string): CardContext {
+  const dates = m.oracleId ? releases?.get(m.oracleId) : undefined;
+  let printings = 0;
+  let soon = false;
+  let recent = false;
+  if (dates) {
+    const soonBy = addDaysIso(day, 90);
+    const recentFrom = addDaysIso(day, -60);
+    for (const r of dates) {
+      if (r <= day) {
+        printings++;
+        if (r > recentFrom) recent = true;
+      } else if (r <= soonBy) {
+        soon = true;
+      }
+    }
+  }
+  return {
+    edhrecRank: m.edhrecRank ?? null,
+    printings: Math.max(1, printings),
+    reserved: m.reserved === true,
+    banned: m.commanderBanned === true,
+    reprintSoon: soon,
+    recentReprint: recent && printings > 1,
   };
 }
 
@@ -176,8 +259,8 @@ export function modelParamsFrom(
     minRisePct: 5,
     spikeWeekPct: 40,
     spikeThreeDayPct: 25,
-    scoreThreshold: 55,
-    watchThreshold: 35,
+    scoreThreshold: adopted?.threshold ?? DEFAULT_SCORE_THRESHOLD,
+    watchThreshold: Math.max(0, (adopted?.threshold ?? DEFAULT_SCORE_THRESHOLD) - 20),
     cooldownDays: 14,
     maxJumpPct: 300,
     perCard: 2,
@@ -314,6 +397,10 @@ export interface ScoreParts {
   acceleration: number;
   steadiness: number;
   early: number;
+  /** The context signals (only when a tuning weights them). */
+  demand?: number;
+  scarcity?: number;
+  banned?: number;
   penalty: number;
 }
 
@@ -324,29 +411,72 @@ export function stageOf(f: Pick<Features, "c3" | "c7">, p: Pick<ModelParams, "sp
   return (f.c7 ?? 0) >= p.spikeWeekPct || (f.c3 ?? 0) >= p.spikeThreeDayPct ? "in_spike" : "pre_spike";
 }
 
+/** Each signal's strength, 0–1, before weighting (what a tuning's weights multiply, and what the review learns from). */
+export interface SignalValues {
+  persistence: number;
+  breadth: number;
+  finish: number;
+  acceleration: number;
+  steadiness: number;
+  early: number;
+  demand: number;
+  scarcity: number;
+  banned: number;
+  manyDownDays: number;
+  longFall: number;
+  reprintSoon: number;
+  recentReprint: number;
+}
+
+/** `card` null: not known (days saved before the model recorded it): the context signals count 0. */
+export function signalValues(f: Features, ctx: { otherPrintingsRising: number; otherFinishRising: boolean }, card: CardContext | null = null): SignalValues {
+  const c7 = f.c7 ?? 0;
+  const ratio = f.c3 != null && f.c3 > 0 && c7 > 0 ? f.c3 / c7 : 0;
+  const noise = Math.max((f.vol14 ?? 0) * Math.sqrt(7), 1);
+  return {
+    persistence: clamp01(f.up7 / 6),
+    breadth: clamp01(ctx.otherPrintingsRising / 3),
+    finish: ctx.otherFinishRising ? 1 : 0,
+    acceleration: clamp01((ratio - 0.3) / 0.4),
+    steadiness: clamp01(c7 / noise / 3),
+    early: c7 <= 40 ? 1 : clamp01(1 - (c7 - 40) / 110),
+    // Rank 1 → 1, rank ~30,000 → 0.
+    demand: card?.edhrecRank ? clamp01(1 - Math.log10(card.edhrecRank) / 4.5) : 0,
+    scarcity: !card ? 0 : card.reserved ? 1 : 1 / Math.max(1, card.printings),
+    banned: card?.banned ? 1 : 0,
+    manyDownDays: f.down7 >= 3 ? 1 : 0,
+    longFall: f.c30 != null && f.c30 < -25 ? 1 : 0,
+    reprintSoon: card?.reprintSoon ? 1 : 0,
+    recentReprint: card?.recentReprint ? 1 : 0,
+  };
+}
+
 /**
  * The model's score, or null when the card isn't rising (under minRisePct on
  * the week, or falling today). `otherPrintingsRising`: other printings of
  * the same card up 5%+ on the week; `otherFinishRising`: this printing's other
- * finish is.
+ * finish is. With heuristic-v1's weights the context signals weigh nothing.
  */
 export function scoreFeatures(
   f: Features,
   ctx: { otherPrintingsRising: number; otherFinishRising: boolean },
   p: Pick<ModelParams, "minRisePct" | "weights">,
+  card: CardContext | null = null,
 ): { score: number; parts: ScoreParts } | null {
   if (f.c7 == null || f.c7 < p.minRisePct) return null;
   if (f.c1 != null && f.c1 < -2) return null;
-  const w = p.weights ?? DEFAULT_SCORE_WEIGHTS;
-  const persistence = w.persistence * clamp01(f.up7 / 6);
-  const breadth = w.breadth * clamp01(ctx.otherPrintingsRising / 3);
-  const finish = ctx.otherFinishRising ? w.finish : 0;
-  const ratio = f.c3 != null && f.c3 > 0 ? f.c3 / f.c7 : 0;
-  const acceleration = w.acceleration * clamp01((ratio - 0.3) / 0.4);
-  const noise = Math.max((f.vol14 ?? 0) * Math.sqrt(7), 1);
-  const steadiness = w.steadiness * clamp01(f.c7 / noise / 3);
-  const early = w.early * (f.c7 <= 40 ? 1 : clamp01(1 - (f.c7 - 40) / 110));
-  const penalty = (f.down7 >= 3 ? w.manyDownDays : 0) + (f.c30 != null && f.c30 < -25 ? w.longFall : 0);
+  const w = { ...DEFAULT_SCORE_WEIGHTS, ...p.weights };
+  const v = signalValues(f, ctx, card);
+  const persistence = w.persistence * v.persistence;
+  const breadth = w.breadth * v.breadth;
+  const finish = w.finish * v.finish;
+  const acceleration = w.acceleration * v.acceleration;
+  const steadiness = w.steadiness * v.steadiness;
+  const early = w.early * v.early;
+  const demand = w.demand * v.demand;
+  const scarcity = w.scarcity * v.scarcity;
+  const banned = w.banned * v.banned;
+  const penalty = w.manyDownDays * v.manyDownDays + w.longFall * v.longFall + w.reprintSoon * v.reprintSoon + w.recentReprint * v.recentReprint;
   const parts: ScoreParts = {
     persistence: r1(persistence),
     breadth: r1(breadth),
@@ -354,9 +484,12 @@ export function scoreFeatures(
     acceleration: r1(acceleration),
     steadiness: r1(steadiness),
     early: r1(early),
+    ...(w.demand > 0 ? { demand: r1(demand) } : {}),
+    ...(w.scarcity > 0 ? { scarcity: r1(scarcity) } : {}),
+    ...(w.banned > 0 ? { banned: r1(banned) } : {}),
     penalty: r1(penalty),
   };
-  const score = Math.max(0, Math.min(100, persistence + breadth + finish + acceleration + steadiness + early - penalty));
+  const score = Math.max(0, Math.min(100, persistence + breadth + finish + acceleration + steadiness + early + demand + scarcity + banned - penalty));
   return { score: Math.round(score * 100) / 100, parts };
 }
 
@@ -380,6 +513,8 @@ export interface Candidate {
   stage: MiStage;
   otherPrintingsRising: number;
   otherFinishRising: boolean;
+  /** Printings, reprints, Commander status, popularity. */
+  card: CardContext;
 }
 
 /** Cards priced at least this much get full features (for trends as well as picks). */
@@ -394,7 +529,7 @@ export function cardKey(id: string, finish: MiFinish): string {
 }
 
 /** Scores every printing + finish priced today. */
-export function analyzeMarket(h: PriceHistory, meta: Map<string, PrintingMeta>, today: string, p: ModelParams): Candidate[] {
+export function analyzeMarket(h: PriceHistory, meta: Map<string, PrintingMeta>, today: string, p: ModelParams, releases?: OracleReleases): Candidate[] {
   const look = dayLookup(h.dates, today);
   if (!look) return [];
   const d = h.dates.length;
@@ -438,7 +573,8 @@ export function analyzeMarket(h: PriceHistory, meta: Map<string, PrintingMeta>, 
       const otherFinishRising = (risingKinds[row] & ~(1 << k)) !== 0;
       const suspect = f.jump7 > p.maxJumpPct && otherPrintingsRising === 0;
       const eligible = m.predictable && !suspect && cents >= p.minPriceCents && f.c7 != null;
-      const scored = eligible ? scoreFeatures(f, { otherPrintingsRising, otherFinishRising }, p) : null;
+      const card = contextFor(m, releases, today);
+      const scored = eligible ? scoreFeatures(f, { otherPrintingsRising, otherFinishRising }, p, card) : null;
       out.push({
         key: cardKey(m.id, FINISH_OF_KIND[k]),
         row,
@@ -454,6 +590,7 @@ export function analyzeMarket(h: PriceHistory, meta: Map<string, PrintingMeta>, 
         stage: stageOf(f, p),
         otherPrintingsRising,
         otherFinishRising,
+        card,
       });
     }
   }
@@ -607,6 +744,12 @@ export function storedFeatures(c: Candidate): Record<string, number | null> {
     days: c.f.days,
     breadth: c.otherPrintingsRising,
     finishRising: c.otherFinishRising ? 1 : 0,
+    edhrecRank: c.card.edhrecRank,
+    printings: c.card.printings,
+    reserved: c.card.reserved ? 1 : 0,
+    commanderBanned: c.card.banned ? 1 : 0,
+    reprintSoon: c.card.reprintSoon ? 1 : 0,
+    recentReprint: c.card.recentReprint ? 1 : 0,
     ...(c.parts
       ? {
           sPersistence: c.parts.persistence,
@@ -615,6 +758,9 @@ export function storedFeatures(c: Candidate): Record<string, number | null> {
           sAcceleration: c.parts.acceleration,
           sSteadiness: c.parts.steadiness,
           sEarly: c.parts.early,
+          ...(c.parts.demand != null ? { sDemand: c.parts.demand } : {}),
+          ...(c.parts.scarcity != null ? { sScarcity: c.parts.scarcity } : {}),
+          ...(c.parts.banned != null ? { sBanned: c.parts.banned } : {}),
           sPenalty: c.parts.penalty,
         }
       : {}),

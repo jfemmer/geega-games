@@ -5,15 +5,15 @@ import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { TextField } from "../../components/ui/Field";
 import { ErrorState, TableSkeleton } from "../../components/ui/States";
 import { useToast } from "../../hooks/useToast";
-import { DEFAULT_MI_SETTINGS, MI_SETTING_LIMITS, modelTermsChanged, profitPriceCents, validateMiSettings, type MiSettings } from "../../utils/marketIntel";
-import { describeTuning } from "../../utils/marketIntelReview";
+import { DEFAULT_MI_SETTINGS, MI_SETTING_LIMITS, isDefaultTuning, modelTermsChanged, profitPriceCents, validateMiSettings, type MiSettings } from "../../utils/marketIntel";
+import { SELF_TUNE_MIN_DAYS, UNDO_BLOCK_DAYS, describeTuning } from "../../utils/marketIntelReview";
 import { resetModel, runNow, saveSettings, useMiView, type SettingsData } from "./miApi";
 import { RunLine } from "./MiBits";
 import { day, money } from "./miFormat";
 
 // Owner settings. Money is typed in dollars and stored in cents.
 
-/** Every setting the form edits (the model's weights change only from a Daily Review). */
+/** Every setting the form edits (the model's weights change only through the Daily Review: self-tuning or the owner's "Start using it"). */
 type DraftKey = Exclude<keyof MiSettings, "modelTuning">;
 type Draft = Record<DraftKey, string | boolean>;
 
@@ -75,6 +75,8 @@ export function MiSettingsPage() {
   const newVersion = parsed.ok && modelTermsChanged(data.settings, parsed.settings);
   const set = (k: DraftKey, v: string | boolean) => setDraft({ ...draft, [k]: v });
   const adopted = data.settings.modelTuning;
+  // Weights other than the original (self-tuning can go back to the original and still record how it got there).
+  const custom = adopted && !isDefaultTuning(adopted.tuning) ? adopted : null;
   async function reset() {
     try {
       const res = await resetModel();
@@ -171,14 +173,35 @@ export function MiSettingsPage() {
           {newVersion && <p className="gg-mi-warn">Changing these starts a new model version, so results are never mixed across different rules.</p>}
         </SectionCard>
 
-        <SectionCard title="Model weights">
-          {adopted ? (
+        <SectionCard title="Model weights and self-tuning">
+          <label className="gg-check-inline">
+            <input type="checkbox" checked={draft.autoTune === true} onChange={(e) => set("autoTune", e.target.checked)} />
+            Let the model tune itself
+          </label>
+          <p className="gg-muted gg-mi-foot">
+            On: when the Daily Review proves a setting picks better, the model starts using it by itself (at most once every {SELF_TUNE_MIN_DAYS} days),
+            and goes back to the weights it replaced as soon as they prove better. Off: proven settings wait for you on the Daily Review page. Either
+            way, nothing is bought, sold or repriced.
+          </p>
+          {custom ? (
             <>
               <p>
-                <strong>{adopted.label}</strong>, adopted {day(adopted.adoptedAt.slice(0, 10))} from the {day(adopted.reviewDate)} Daily Review.
+                <strong>{custom.label}</strong>, {custom.auto ? "chosen by self-tuning" : "adopted"} {day(custom.adoptedAt.slice(0, 10))} from the{" "}
+                {day(custom.reviewDate)} Daily Review.
               </p>
-              <ul className="gg-mi-sources">
-                {describeTuning(adopted.tuning).map((line) => (
+              {custom.changes && custom.changes.length > 0 && (
+                <>
+                  <p className="gg-mi-subhead">What that change did:</p>
+                  <ul className="gg-mi-sources" aria-label="What the last change did">
+                    {custom.changes.map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              <p className="gg-mi-subhead">Compared with the original weights:</p>
+              <ul className="gg-mi-sources" aria-label="Compared with the original weights">
+                {describeTuning(custom.tuning).map((line) => (
                   <li key={line}>{line}</li>
                 ))}
               </ul>
@@ -190,16 +213,28 @@ export function MiSettingsPage() {
               <ConfirmDialog
                 open={confirmReset}
                 title="Go back to the original weights?"
-                message="From the next run the model scores cards with heuristic-v1's original weights, as a new version. Recorded predictions keep theirs."
+                message={`From the next run the model scores cards with heuristic-v1's original weights, as a new version. Recorded predictions keep theirs.${
+                  data.settings.autoTune ? ` Self-tuning won't make this change again for ${UNDO_BLOCK_DAYS} days; turn it off to keep the original weights for good.` : ""
+                }`}
                 confirmLabel="Go back"
                 onConfirm={reset}
                 onCancel={() => setConfirmReset(false)}
               />
             </>
           ) : (
-            <p className="gg-muted">
-              Original weights (heuristic-v1). They change only when you start using a change the Daily Review has proven picks better.
-            </p>
+            <>
+              <p className="gg-muted">
+                Original weights (heuristic-v1)
+                {adopted?.auto ? `: self-tuning went back to them on ${day(adopted.adoptedAt.slice(0, 10))} because a change did worse.` : "."}
+              </p>
+              {adopted?.auto && adopted.changes && adopted.changes.length > 0 && (
+                <ul className="gg-mi-sources" aria-label="What going back changed">
+                  {adopted.changes.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              )}
+            </>
           )}
         </SectionCard>
 
@@ -271,6 +306,11 @@ export function MiSettingsPage() {
             <strong>Three groups are recorded</strong> each day: the model&rsquo;s top picks, the plain momentum strategy (the week&rsquo;s biggest risers)
             and, for every model pick, one random card of the same finish, rarity and price range. Comparing the three shows whether the model knows
             anything chance and simple momentum don&rsquo;t.
+          </p>
+          <p>
+            <strong>It improves itself.</strong> The Daily Review grades every scored card once 7, 14 and 30 days have passed, fits the results to
+            learn which signals really led to rises, and tests that and other settings against the current model on the same cards every day. With
+            self-tuning on, a setting that proves clearly and consistently better becomes the model by itself, and a change that does worse is undone.
           </p>
           <p>
             <strong>Nothing can be changed after the fact.</strong> The database stamps each prediction with the time and a fingerprint of its terms,

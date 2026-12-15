@@ -75,3 +75,60 @@ describe("price alerts in the bell", () => {
     expect(res.body.notifications).toEqual([]);
   });
 });
+
+describe("Market Intelligence tuning itself (owner only)", () => {
+  const OWNER_ROW = (adoptedAt: string, extra: Record<string, unknown> = {}) => ({
+    model_weights: {
+      tuning: { weights: { persistence: 21, breadth: 33, finish: 8, acceleration: 13, steadiness: 13, early: 13, manyDownDays: 10, longFall: 5 }, skipInSpike: false },
+      variant: "learned",
+      label: "Learned from the data (Dec 30)",
+      adoptedAt,
+      reviewDate: "2026-12-30",
+      evidence: {},
+      auto: true,
+      previous: null,
+      changes: ["Other printings rising: 20 → 33 points", "Rising day after day: 25 → 21 points", "Recent speed-up: 15 → 13 points"],
+      ...extra,
+    },
+  });
+
+  beforeEach(() => {
+    state.tables.price_watch_runs = [];
+  });
+
+  it("tells the owner what changed, and links to the Daily Review", async () => {
+    const at = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    state.rpc.mi_get_settings = () => ({ data: OWNER_ROW(at), error: null });
+    const [n] = (await get()).body.notifications;
+    expect(n).toEqual(
+      expect.objectContaining({
+        key: `market_intel:model:${at}`,
+        kind: "market_intel",
+        title: "Market Intelligence tuned itself",
+        detail: "Other printings rising: 20 → 33 points; Rising day after day: 25 → 21 points; and 1 more. From the next run.",
+        href: "/admin_dashboard/market-intel/review",
+      }),
+    );
+    state.rpc.mi_get_settings = () => ({ data: OWNER_ROW(at, { variant: "previous" }), error: null });
+    expect((await get()).body.notifications[0].title).toBe("Market Intelligence went back to its previous weights");
+  });
+
+  it("never shows it to other staff, or for the owner's own changes, or after a week", async () => {
+    const at = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    state.rpc.mi_get_settings = () => ({ data: OWNER_ROW(at), error: null });
+    state.sessions[STAFF].app_metadata = { role: "staff" };
+    expect((await get()).body.notifications).toEqual([]);
+    state.sessions[STAFF].app_metadata = { role: "admin" };
+    state.rpc.mi_get_settings = () => ({ data: OWNER_ROW(at, { auto: false }), error: null });
+    expect((await get()).body.notifications).toEqual([]);
+    state.rpc.mi_get_settings = () => ({ data: OWNER_ROW(new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString()), error: null });
+    expect((await get()).body.notifications).toEqual([]);
+  });
+
+  it("still works when Market Intelligence can't be read", async () => {
+    state.rpc.mi_get_settings = () => ({ data: null, error: { message: "function public.mi_get_settings does not exist" } });
+    const res = await get();
+    expect(res.statusCode).toBe(200);
+    expect(res.body.notifications).toEqual([]);
+  });
+});
