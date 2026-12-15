@@ -107,7 +107,12 @@ export function windowDay(priceDate: string, today: string | null | undefined, w
  * Daily Review suggestion — see marketIntelReview.ts)
  * ------------------------------------------------------------------ */
 
-/** Points each signal can add to the model's score (the six parts sum to 100), and what each penalty takes off. */
+/**
+ * Points each signal can add to the model's score (the bonus parts sum to
+ * 100), and what each penalty takes off. The context signals (demand,
+ * scarcity, banned, and the two reprint penalties) start at 0 — heuristic-v1
+ * doesn't use them — until a tuning gives them weight.
+ */
 export interface ScoreWeights {
   persistence: number;
   breadth: number;
@@ -115,14 +120,31 @@ export interface ScoreWeights {
   acceleration: number;
   steadiness: number;
   early: number;
+  /** Popular in Commander decks (EDHREC rank). */
+  demand: number;
+  /** On the Reserved List, or few printings. */
+  scarcity: number;
+  /** Banned in Commander (an unban would send it up). */
+  banned: number;
   /** Taken off for 3+ down days in the week. */
   manyDownDays: number;
   /** Taken off for a 30-day fall of more than 25%. */
   longFall: number;
+  /** Taken off when a new printing has been announced (released within 90 days). */
+  reprintSoon: number;
+  /** Taken off when a new printing came out in the last 60 days. */
+  recentReprint: number;
 }
 
-export const SCORE_PARTS = ["persistence", "breadth", "finish", "acceleration", "steadiness", "early"] as const;
+/** The parts that add points (rescaled to total 100). */
+export const SCORE_PARTS = ["persistence", "breadth", "finish", "acceleration", "steadiness", "early", "demand", "scarcity", "banned"] as const;
 export type ScorePart = (typeof SCORE_PARTS)[number];
+/** The parts that take points off (each 0–50). */
+export const PENALTY_PARTS = ["manyDownDays", "longFall", "reprintSoon", "recentReprint"] as const;
+export type PenaltyPart = (typeof PENALTY_PARTS)[number];
+/** heuristic-v1's original parts (their weights make up the legacy tuning key). */
+const LEGACY_PARTS = ["persistence", "breadth", "finish", "acceleration", "steadiness", "early"] as const;
+const CONTEXT_PARTS = ["demand", "scarcity", "banned", "reprintSoon", "recentReprint"] as const;
 
 /** heuristic-v1 as first released. */
 export const DEFAULT_SCORE_WEIGHTS: ScoreWeights = {
@@ -132,69 +154,101 @@ export const DEFAULT_SCORE_WEIGHTS: ScoreWeights = {
   acceleration: 15,
   steadiness: 15,
   early: 15,
+  demand: 0,
+  scarcity: 0,
+  banned: 0,
   manyDownDays: 10,
   longFall: 5,
+  reprintSoon: 0,
+  recentReprint: 0,
 };
+
+/** The score a card needs to be picked, unless a tuning sets its own. */
+export const DEFAULT_SCORE_THRESHOLD = 55;
 
 export interface ModelTuning {
   weights: ScoreWeights;
   /** Don't pick cards already spiking (up 40%+ on the week or 25%+ in 3 days). */
   skipInSpike: boolean;
+  /** The score a card needs to be picked (absent: 55). Learned tunings set their own. */
+  threshold?: number;
 }
 
 export const DEFAULT_TUNING: ModelTuning = { weights: DEFAULT_SCORE_WEIGHTS, skipInSpike: false };
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
-/** The six parts rescaled to total 100 (so the 55-point threshold keeps its meaning); penalties kept within 0–50. */
+/** The bonus parts rescaled to total 100; penalties kept within 0–50; a threshold within 20–85. */
 export function normalizeTuning(t: ModelTuning): ModelTuning {
-  const total = SCORE_PARTS.reduce((n, k) => n + Math.max(0, t.weights[k]), 0);
-  const w = { ...t.weights };
-  for (const k of SCORE_PARTS) w[k] = total > 0 ? round1((Math.max(0, t.weights[k]) * 100) / total) : DEFAULT_SCORE_WEIGHTS[k];
-  w.manyDownDays = round1(Math.min(50, Math.max(0, t.weights.manyDownDays)));
-  w.longFall = round1(Math.min(50, Math.max(0, t.weights.longFall)));
-  return { weights: w, skipInSpike: Boolean(t.skipInSpike) };
+  const weights = { ...DEFAULT_SCORE_WEIGHTS, ...t.weights };
+  const total = SCORE_PARTS.reduce((n, k) => n + Math.max(0, weights[k] || 0), 0);
+  const w = { ...weights };
+  for (const k of SCORE_PARTS) w[k] = total > 0 ? round1((Math.max(0, weights[k] || 0) * 100) / total) : DEFAULT_SCORE_WEIGHTS[k];
+  for (const k of PENALTY_PARTS) w[k] = round1(Math.min(50, Math.max(0, weights[k] || 0)));
+  const out: ModelTuning = { weights: w, skipInSpike: Boolean(t.skipInSpike) };
+  if (t.threshold != null && Number.isFinite(t.threshold) && Math.round(t.threshold) !== DEFAULT_SCORE_THRESHOLD) {
+    out.threshold = Math.round(Math.min(85, Math.max(20, t.threshold)));
+  }
+  return out;
 }
 
-/** A short, stable identity for a tuning (same weights → same key). */
+/** A short, stable identity for a tuning (same weights → same key; heuristic-v1's keys are unchanged by the context signals). */
 export function tuningKey(t: ModelTuning): string {
   const n = normalizeTuning(t);
-  return [...SCORE_PARTS.map((k) => n.weights[k]), n.weights.manyDownDays, n.weights.longFall, n.skipInSpike ? 1 : 0].join("/");
+  const legacy = [...LEGACY_PARTS.map((k) => n.weights[k]), n.weights.manyDownDays, n.weights.longFall, n.skipInSpike ? 1 : 0].join("/");
+  const extra = CONTEXT_PARTS.filter((k) => n.weights[k] > 0).map((k) => `${k}:${n.weights[k]}`);
+  if (n.threshold != null) extra.push(`t:${n.threshold}`);
+  return extra.length ? `${legacy}/${extra.join("/")}` : legacy;
 }
 
 export function isDefaultTuning(t: ModelTuning | null | undefined): boolean {
   return !t || tuningKey(t) === tuningKey(DEFAULT_TUNING);
 }
 
-/** A model change the owner approved from a Daily Review (mi_settings.model_weights). */
+/** The model's current weights when they aren't the original (mi_settings.model_weights). */
 export interface AdoptedTuning {
   tuning: ModelTuning;
-  /** The review suggestion it came from. */
+  /** The review setting it came from ("learned", "breadth_up", "previous", …). */
   variant: string;
+  /** What the model was called before this change (for going back). */
+  previousLabel?: string;
   label: string;
   adoptedAt: string;
   reviewDate: string;
   evidence: { horizon: number; days: number; picks: number; hits: number; currentPicks: number; currentHits: number; pValue: number };
+  /** True when the model changed itself (self-tuning) rather than the owner. */
+  auto?: boolean;
+  /** The weights in use before this change (null: the original model), so a change that does worse can be undone. */
+  previous?: ModelTuning | null;
+}
+
+function parseWeights(raw: unknown): ModelTuning | null {
+  if (!raw || typeof raw !== "object") return null;
+  const t = raw as Record<string, unknown>;
+  const w = t.weights as Record<string, unknown> | undefined;
+  if (!w || typeof w !== "object") return null;
+  const weights = { ...DEFAULT_SCORE_WEIGHTS };
+  for (const k of Object.keys(DEFAULT_SCORE_WEIGHTS) as (keyof ScoreWeights)[]) {
+    if (w[k] == null) continue; // a signal added later: 0 (its default)
+    const v = Number(w[k]);
+    if (!Number.isFinite(v) || v < 0 || v > 100) return null;
+    weights[k] = v;
+  }
+  const threshold = t.threshold == null ? undefined : Number(t.threshold);
+  return normalizeTuning({ weights, skipInSpike: t.skipInSpike === true, threshold: Number.isFinite(threshold) ? threshold : undefined });
 }
 
 /** mi_settings.model_weights → a checked AdoptedTuning, or null (unset or malformed: the original model). */
 export function parseAdoptedTuning(raw: unknown): AdoptedTuning | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
-  const t = r.tuning as Record<string, unknown> | undefined;
-  const w = t?.weights as Record<string, unknown> | undefined;
-  if (!t || !w) return null;
-  const weights = { ...DEFAULT_SCORE_WEIGHTS };
-  for (const k of Object.keys(DEFAULT_SCORE_WEIGHTS) as (keyof ScoreWeights)[]) {
-    const v = Number(w[k]);
-    if (!Number.isFinite(v) || v < 0 || v > 100) return null;
-    weights[k] = v;
-  }
+  const tuning = parseWeights(r.tuning);
+  if (!tuning) return null;
   const e = (r.evidence ?? {}) as Record<string, unknown>;
   const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
   const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
-  return {
-    tuning: normalizeTuning({ weights, skipInSpike: t.skipInSpike === true }),
+  const out: AdoptedTuning = {
+    tuning,
     variant: str(r.variant, 40),
     label: str(r.label, 200),
     adoptedAt: str(r.adoptedAt, 40),
@@ -209,6 +263,10 @@ export function parseAdoptedTuning(raw: unknown): AdoptedTuning | null {
       pValue: n(e.pValue),
     },
   };
+  if (r.auto === true) out.auto = true;
+  if ("previous" in r) out.previous = r.previous == null ? null : parseWeights(r.previous);
+  if (typeof r.previousLabel === "string") out.previousLabel = r.previousLabel.slice(0, 200);
+  return out;
 }
 
 /* ------------------------------------------------------------------ *
@@ -230,6 +288,8 @@ export interface MiSettings {
   /** Purchase-price sources. */
   useCardKingdom: boolean;
   useTcgcsv: boolean;
+  /** Self-tuning: the model adopts a proven better setting by itself (at most every 14 days) and goes back if a change does worse. */
+  autoTune: boolean;
   /**
    * The score's weights when the owner has adopted a Daily Review suggestion
    * (null: the original model). Read-only here: changed only by the review's
@@ -250,6 +310,7 @@ export const DEFAULT_MI_SETTINGS: MiSettings = {
   minMarginPct: 15,
   useCardKingdom: true,
   useTcgcsv: false,
+  autoTune: true,
   modelTuning: null,
 };
 
@@ -286,6 +347,8 @@ export function miSettingsFromRow(row: Record<string, unknown>): MiSettings {
     minMarginPct: num("min_margin_pct", d.minMarginPct),
     useCardKingdom: bool("use_cardkingdom", d.useCardKingdom),
     useTcgcsv: bool("use_tcgcsv", d.useTcgcsv),
+    // Only once the database has the setting (so it can always be turned off).
+    autoTune: row.auto_tune === true,
     modelTuning: parseAdoptedTuning(row.model_weights),
   };
 }
@@ -303,6 +366,7 @@ export function miSettingsToRow(s: MiSettings): Record<string, number | boolean>
     min_margin_pct: s.minMarginPct,
     use_cardkingdom: s.useCardKingdom,
     use_tcgcsv: s.useTcgcsv,
+    auto_tune: s.autoTune,
   };
 }
 
@@ -328,6 +392,9 @@ export function validateMiSettings(input: unknown): MiSettingsValidation {
     if (typeof raw[key] !== "boolean") return { ok: false, error: `Choose on or off for ${key}.` };
     out[key] = raw[key] as boolean;
   }
+  // Optional (added later): left out, it's on.
+  if (raw.autoTune !== undefined && typeof raw.autoTune !== "boolean") return { ok: false, error: "Choose on or off for self-tuning." };
+  out.autoTune = raw.autoTune !== false;
   for (const key of Object.keys(MI_SETTING_LIMITS) as NumericSetting[]) {
     const v = raw[key];
     const [min, max] = MI_SETTING_LIMITS[key];

@@ -9,7 +9,7 @@ import { PGlite } from "@electric-sql/pglite";
 // results decided by the database, simulated trades and their money, the
 // outcome view, accuracy and portfolio reads, and service-role-only access.
 
-const MIGRATION = ["20261209210000_market_intelligence.sql", "20261210180000_market_intel_results_sort.sql", "20261210200000_market_intel_review.sql"]
+const MIGRATION = ["20261209210000_market_intelligence.sql", "20261210180000_market_intel_results_sort.sql", "20261210200000_market_intel_review.sql", "20261215120000_market_intel_self_tuning.sql"]
   .map((f) => readFileSync(new URL(`../supabase/migrations/${f}`, import.meta.url), "utf8"))
   .join("\n");
 
@@ -124,6 +124,16 @@ describe("settings", () => {
     expect((await rpc("mi_save_settings", { model_weights: null, settings: { min_margin_pct: 15 } })).model_weights).toBeNull();
     expect(await errorOf(`update public.mi_settings set model_weights = '[1]'::jsonb`)).toMatch(/check/);
     expect(await errorOf(`update public.mi_settings set model_weights = '{"tuning": {}}'::jsonb`)).toMatch(/check/);
+  });
+
+  it("has self-tuning on by default, switched only by the form, and keeps self-tuning's notes in the weights", async () => {
+    expect((await rpc("mi_get_settings")).auto_tune).toBe(true);
+    expect((await rpc("mi_save_settings", { settings: { auto_tune: false } })).auto_tune).toBe(false);
+    // Self-tuning saves weights alone: the switch and the other settings stay as they were.
+    const auto = { tuning: { weights: { persistence: 25, breadth: 20, finish: 10, acceleration: 15, steadiness: 15, early: 15, demand: 10, manyDownDays: 10, longFall: 5 }, skipInSpike: false, threshold: 45 }, variant: "learned", auto: true, previous: null, previousLabel: "Original model (heuristic-v1)" };
+    const saved = await rpc("mi_save_settings", { model_weights: auto });
+    expect(saved).toMatchObject({ auto_tune: false, min_margin_pct: 15, model_weights: { variant: "learned", auto: true, previous: null } });
+    expect((await rpc("mi_save_settings", { settings: { auto_tune: true }, model_weights: null })).auto_tune).toBe(true);
   });
 });
 

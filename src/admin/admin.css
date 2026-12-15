@@ -6382,6 +6382,17 @@ html.gg-tv { font-size: clamp(16px, 1.05vw, 26px); }
 .gg-mi-suggest { border-color: rgba(47, 143, 91, 0.45); background: linear-gradient(0deg, rgba(47, 143, 91, 0.05), rgba(47, 143, 91, 0.05)), var(--gg-surface); }
 .gg-mi-suggest p { margin: 0 0 10px; line-height: 1.5; }
 .gg-mi-suggest__title { font-size: 1.05rem; font-weight: 700; }
+.gg-mi-selftune p { margin: 0 0 10px; line-height: 1.5; }
+.gg-mi-selftune .gg-mi-h3 { margin: 16px 0 6px; }
+.gg-mi-callout {
+  padding: 10px 12px;
+  border: 1px solid rgba(47, 143, 91, 0.45);
+  border-radius: 8px;
+  background: rgba(47, 143, 91, 0.07);
+}
+.gg-table.gg-mi-changes { min-width: 0; }
+.gg-table.gg-mi-changes td,
+.gg-table.gg-mi-changes th { white-space: normal; }
 .gg-mi-signals { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
 .gg-mi-signal-list { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 8px; line-height: 1.5; font-size: 0.9rem; }
 .gg-mi-signal-list .gg-badge { margin-left: 4px; vertical-align: 1px; }
@@ -6416,6 +6427,8 @@ html.gg-tv { font-size: clamp(16px, 1.05vw, 26px); }
   .gg-mi-review .gg-mi-variants .gg-badge { white-space: normal; text-align: left; }
   .gg-mi-review .gg-mi-variants th[scope="row"] .gg-muted { display: none; }
   .gg-mi-review .gg-mi-variants td:last-child { white-space: normal; }
+  .gg-mi-review .gg-mi-changes td { white-space: normal; }
+  .gg-mi-review .gg-mi-changes th[scope="row"] { min-width: 0; white-space: nowrap; }
   .gg-mi .gg-mi-review .gg-mi-allsignals .gg-mi-mini { min-width: 520px; }
   .gg-mi-bands td:last-child { width: 30%; }
 }

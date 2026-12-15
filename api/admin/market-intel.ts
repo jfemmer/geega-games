@@ -4,7 +4,7 @@ import { getSupabaseAdmin } from "../_lib/supabaseAdmin.js";
 import { logAdminAction } from "../_lib/auditLog.js";
 import { HttpError, methodNotAllowed, readJsonBody, sendJson } from "../_lib/http.js";
 import { runMarketIntel, supabaseBlob, supabaseMiDb, type MiRunOutcome } from "../_lib/marketIntel.js";
-import { readReview, reviewDates } from "../_lib/marketIntelReview.js";
+import { ORIGINAL_LABEL, readReview, recordChange, reviewDates } from "../_lib/marketIntelReview.js";
 import {
   accuracyView,
   inventoryView,
@@ -19,6 +19,8 @@ import {
   type MiCtx,
 } from "../_lib/marketIntelViews.js";
 import {
+  DEFAULT_TUNING,
+  isDefaultTuning,
   miSettingsFromRow,
   miSettingsToRow,
   modelTermsChanged,
@@ -41,6 +43,11 @@ import {
 //                                  -> starts using the latest Daily Review's proven
 //                                     suggestion (only that one) from the next run
 //   POST { action: "reset_model" } -> back to the original weights from the next run
+//
+// With self-tuning on (Settings), the daily job also adopts proven changes and
+// undoes worse ones by itself (marketIntelReview.ts). Changes made here are
+// logged to the same change history, and self-tuning won't redo a change the
+// owner reset for 60 days.
 //
 // All of it is read through service-role-only database functions and the
 // private report file; nothing here is reachable by customers or the public
@@ -125,14 +132,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const parsed = validateMiSettings(body.settings);
       if (!parsed.ok) throw new HttpError(400, parsed.error);
       const before = miSettingsFromRow(await ctx.db.rpc<Record<string, unknown>>("mi_get_settings", {}));
-      await ctx.db.rpc("mi_save_settings", { settings: miSettingsToRow(parsed.settings), updated_by: staff.userId });
+      // A form from before self-tuning existed (an open, older tab) doesn't send it: keep what's saved.
+      const sent = body.settings as Record<string, unknown>;
+      const settings = typeof sent.autoTune === "boolean" ? parsed.settings : { ...parsed.settings, autoTune: before.autoTune };
+      const saved = await ctx.db.rpc<Record<string, unknown>>("mi_save_settings", { settings: miSettingsToRow(settings), updated_by: staff.userId });
+      if (saved && typeof saved === "object" && saved.auto_tune === undefined && settings.autoTune !== before.autoTune) {
+        throw new HttpError(503, "The database needs an update before self-tuning can be turned on or off. Your other settings were saved.");
+      }
       await logAdminAction(getSupabaseAdmin(), staff, {
         action: "market_intel.settings_changed",
         resourceType: "mi_settings",
         resourceId: "store",
         before: { ...before },
         // The form never changes the model's weights.
-        after: { ...parsed.settings, modelTuning: before.modelTuning, newModelVersion: modelTermsChanged(before, parsed.settings) },
+        after: { ...settings, modelTuning: before.modelTuning, newModelVersion: modelTermsChanged(before, settings) },
       });
       return sendJson(res, 200, await settingsView(ctx));
     }
@@ -148,21 +161,44 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const report = await readReview(ctx.blob, latest);
         const s = report?.suggestion;
         if (!s || s.variant !== body.variant) throw new HttpError(409, "That change isn't a proven suggestion in the latest Daily Review.");
+        const was = before.modelTuning && !isDefaultTuning(before.modelTuning.tuning) ? before.modelTuning : null;
         next = {
           tuning: normalizeTuning(s.tuning),
           variant: s.variant,
-          label: s.label,
+          label: s.variant === "previous" ? (isDefaultTuning(s.tuning) ? ORIGINAL_LABEL : (before.modelTuning?.previousLabel ?? s.label)) : s.label,
           adoptedAt: new Date().toISOString(),
           reviewDate: latest,
           evidence: { horizon: s.horizon, days: s.days, picks: s.picks, hits: s.hits, currentPicks: s.currentPicks, currentHits: s.currentHits, pValue: s.pValue },
+          previous: was?.tuning ?? null,
+          previousLabel: was?.label ?? ORIGINAL_LABEL,
         };
-      } else if (!before.modelTuning) {
+      } else if (!before.modelTuning || isDefaultTuning(before.modelTuning.tuning)) {
         throw new HttpError(409, "The model already uses its original weights.");
       }
       const saved = await ctx.db.rpc<Record<string, unknown>>("mi_save_settings", { model_weights: next, updated_by: staff.userId });
       const savedTuning = parseAdoptedTuning(saved?.model_weights);
       const ok = next ? savedTuning != null && tuningKey(savedTuning.tuning) === tuningKey(next.tuning) : savedTuning == null;
       if (!ok) throw new HttpError(503, "The database needs an update before the model can be changed. Nothing was changed.");
+      // The change history (the review shows it; self-tuning won't redo a reset for 60 days). Never blocks the change.
+      try {
+        const fromKey = tuningKey(before.modelTuning?.tuning ?? DEFAULT_TUNING);
+        const report = await readReview(ctx.blob, (await reviewDates(ctx.blob)).at(-1) ?? "");
+        const s = next ? report?.suggestion : null;
+        await recordChange(ctx.blob, {
+          date: next?.reviewDate ?? report?.date ?? new Date().toISOString().slice(0, 10),
+          kind: next ? (next.variant === "previous" ? "reverted" : "adopted") : "reset",
+          auto: false,
+          variant: next?.variant ?? "original",
+          label: next?.label ?? ORIGINAL_LABEL,
+          fromKey,
+          toKey: tuningKey(next?.tuning ?? DEFAULT_TUNING),
+          horizon: s?.horizon ?? null,
+          rate: s && s.picks > 0 ? s.hits / s.picks : null,
+          currentRate: s && s.currentPicks > 0 ? s.currentHits / s.currentPicks : null,
+        });
+      } catch (err) {
+        console.warn("[/api/admin/market-intel] couldn't log the model change", err instanceof Error ? err.message : err);
+      }
       await logAdminAction(getSupabaseAdmin(), staff, {
         action: next ? "market_intel.model_adopted" : "market_intel.model_reset",
         resourceType: "mi_settings",
