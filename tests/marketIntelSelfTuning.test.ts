@@ -55,7 +55,7 @@ import {
   type AdoptedTuning,
   type ModelTuning,
 } from "../src/admin/utils/marketIntel";
-import { REVIEW_SIGNALS, describeTuning, variantById, type ReviewChange } from "../src/admin/utils/marketIntelReview";
+import { REVIEW_SIGNALS, describeTuning, diffTuning, variantById, type ReviewChange } from "../src/admin/utils/marketIntelReview";
 
 // Self-tuning: what the model knows about a card besides its price, the
 // learning step (examples → a fitted setting), and the daily step adopting
@@ -175,6 +175,22 @@ describe("tunings with the new signals and a threshold", () => {
     const a = parseAdoptedTuning(JSON.parse(JSON.stringify({ tuning: t, variant: "learned", label: "L", adoptedAt: "", reviewDate: "", evidence: {}, auto: true, previous: null, previousLabel: "Original model (heuristic-v1)" })))!;
     expect(a).toMatchObject({ auto: true, previous: null, previousLabel: "Original model (heuristic-v1)" });
     expect(a.tuning).toEqual(t);
+  });
+
+  it("says exactly what a change does, biggest first", () => {
+    expect(diffTuning(DEFAULT_TUNING, variantById("breadth_up")!.apply(DEFAULT_TUNING)).slice(0, 2)).toEqual([
+      "Other printings rising: 20 → 33 points",
+      "Rising day after day: 25 → 21 points",
+    ]);
+    const learned = normalizeTuning({ weights: { ...DEFAULT_SCORE_WEIGHTS, demand: 25, reprintSoon: 22, longFall: 0 }, skipInSpike: true, threshold: 60 });
+    const lines = diffTuning(DEFAULT_TUNING, learned);
+    expect(lines).toEqual(
+      expect.arrayContaining(["Popular in Commander: 0 → 20 points", "Reprint announced: no penalty → −22", "Fell 25%+ over 30 days: −5 → no penalty"]),
+    );
+    expect(lines.slice(-2)).toEqual(["Score needed for a pick: 55 → 60", "Now skips cards already spiking"]);
+    // Going back reads the other way round; no change, no lines.
+    expect(diffTuning(learned, DEFAULT_TUNING)).toContain("Score needed for a pick: 60 → 55");
+    expect(diffTuning(null, DEFAULT_TUNING)).toEqual([]);
   });
 
   it("uses an adopted threshold for picks (and the watchlist 20 below)", () => {
@@ -434,9 +450,12 @@ describe("self-tuning", () => {
     const saved = parseAdoptedTuning(f.saved[0].model_weights)!;
     expect(saved).toMatchObject({ variant: "breadth_up", auto: true, previous: null, previousLabel: "Original model (heuristic-v1)", reviewDate: PRICE_DATE });
     expect(saved.tuning).toEqual(BREADTH_UP);
+    expect(saved.changes![0]).toBe("Other printings rising: 20 → 33 points");
     expect(f.saved[0]).not.toHaveProperty("settings"); // never touches the other settings
     const [change] = await readChanges(f.blob);
     expect(change).toMatchObject({ date: PRICE_DATE, kind: "adopted", auto: true, variant: "breadth_up", fromKey: KEY, toKey: tuningKey(BREADTH_UP), rate: 0.2, currentRate: 0.05 });
+    expect(change.details).toEqual(saved.changes);
+    expect(report.suggestion!.changes).toEqual(saved.changes);
     expect(report.autoChange).toEqual(change);
     expect(report.selfTuning).toEqual({ on: true, lastChange: PRICE_DATE, nextPossible: day(44) });
     expect(report.lessons[0]).toMatch(/^The model changed itself today/);
@@ -485,6 +504,7 @@ describe("self-tuning", () => {
     expect(tuningKey(saved.previous!)).toBe(tuningKey(BREADTH_UP));
     const [change] = await readChanges(f.blob);
     expect(change).toMatchObject({ kind: "reverted", fromKey: tuningKey(BREADTH_UP), toKey: KEY });
+    expect(change.details![0]).toBe("Other printings rising: 33 → 20 points");
     // …and the change it undid is now blocked.
     expect(blockedKeysOf(await readChanges(f.blob), PRICE_DATE).has(tuningKey(BREADTH_UP))).toBe(true);
   });

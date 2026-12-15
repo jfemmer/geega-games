@@ -61,6 +61,18 @@ function rate(hits: number, n: number) {
   return n > 0 ? hits / n : null;
 }
 
+/** Exactly what a change does to the weights, one line each. */
+function ChangeList({ lines, label }: { lines?: string[]; label: string }) {
+  if (!lines || lines.length === 0) return null;
+  return (
+    <ul className="gg-mi-changelist" aria-label={label}>
+      {lines.map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
+  );
+}
+
 const CHANGE_KINDS: Record<ReviewChange["kind"], string> = {
   adopted: "Changed to",
   reverted: "Went back to",
@@ -79,13 +91,21 @@ function SelfTuning({ r }: { r: ReviewReport }) {
       className="gg-mi-selftune"
     >
       {r.autoChange && (
-        <p className="gg-mi-callout" role="status">
-          <strong>{r.autoChange.kind === "reverted" ? "The model went back by itself today." : "The model changed itself today."}</strong>{" "}
-          {r.autoChange.kind === "reverted" ? "It now uses" : "It now uses"} <strong>{r.autoChange.label}</strong> from the next run
-          {r.autoChange.rate != null && r.autoChange.currentRate != null
-            ? `: ${pctText(r.autoChange.rate)} of its picks reached the target vs ${pctText(r.autoChange.currentRate)}.`
-            : "."}
-        </p>
+        <div className="gg-mi-callout" role="status">
+          <p>
+            <strong>{r.autoChange.kind === "reverted" ? "The model went back by itself today." : "The model changed itself today."}</strong> It now
+            uses <strong>{r.autoChange.label}</strong> from the next run
+            {r.autoChange.rate != null && r.autoChange.currentRate != null
+              ? `: ${pctText(r.autoChange.rate)} of its picks reached the target vs ${pctText(r.autoChange.currentRate)}.`
+              : "."}
+          </p>
+          {r.autoChange.details && r.autoChange.details.length > 0 && (
+            <>
+              <p className="gg-mi-callout__sub">What changed:</p>
+              <ChangeList lines={r.autoChange.details} label="What changed today" />
+            </>
+          )}
+        </div>
       )}
       <p>
         {st.on ? (
@@ -151,6 +171,7 @@ function SelfTuning({ r }: { r: ReviewReport }) {
                   <th scope="row">{day(c.date)}</th>
                   <td>
                     {CHANGE_KINDS[c.kind]} {c.label}
+                    <ChangeList lines={c.details} label={`What changed on ${day(c.date)}`} />
                   </td>
                   <td>{c.auto ? "Self-tuning" : "You"}</td>
                   <td className="gg-mi-right gg-mi-hide-sm">
@@ -265,6 +286,12 @@ export function MiReview() {
         <SectionCard title="Suggested change" className="gg-mi-suggest">
           <p className="gg-mi-suggest__title">{r.suggestion.label}</p>
           <p className="gg-muted">{r.suggestion.description}</p>
+          {r.suggestion.changes && r.suggestion.changes.length > 0 && (
+            <>
+              <p className="gg-mi-callout__sub">What it would change:</p>
+              <ChangeList lines={r.suggestion.changes} label="What it would change" />
+            </>
+          )}
           <p>
             Over {r.suggestion.days} days of {r.suggestion.horizon}-day results, its top {r.perDay} picks a day reached {target}{" "}
             <strong>{pctText(rate(r.suggestion.hits, r.suggestion.picks))}</strong> of the time ({r.suggestion.hits} of {r.suggestion.picks}), vs{" "}

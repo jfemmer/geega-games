@@ -144,6 +144,36 @@ export function describeTuning(t: ModelTuning | null | undefined): string[] {
   return out;
 }
 
+/**
+ * What changes going from one set of weights to another, in words, biggest
+ * changes first: "Other printings rising: 33 → 47 points", "Reprint
+ * announced: no penalty → −22", "Score needed for a pick: 55 → 60".
+ */
+export function diffTuning(from: ModelTuning | null | undefined, to: ModelTuning): string[] {
+  const a = normalizeTuning(from ?? DEFAULT_TUNING);
+  const b = normalizeTuning(to);
+  const lines: { size: number; text: string }[] = [];
+  const pts = (v: number) => `${v.toFixed(0)} point${v.toFixed(0) === "1" ? "" : "s"}`;
+  for (const k of SCORE_PARTS) {
+    const was = a.weights[k];
+    const now = b.weights[k];
+    if (Math.abs(now - was) >= 0.5) lines.push({ size: Math.abs(now - was), text: `${PART_LABELS[k]}: ${was.toFixed(0)} → ${pts(now)}` });
+  }
+  const pen = (v: number) => (Math.round(v) === 0 ? "no penalty" : `−${v.toFixed(0)}`);
+  for (const k of PENALTY_PARTS) {
+    const was = a.weights[k];
+    const now = b.weights[k];
+    if (Math.abs(now - was) >= 0.5) lines.push({ size: Math.abs(now - was), text: `${PENALTY_LABELS[k]}: ${pen(was)} → ${pen(now)}` });
+  }
+  lines.sort((x, y) => y.size - x.size);
+  const out = lines.map((l) => l.text);
+  const ta = a.threshold ?? DEFAULT_SCORE_THRESHOLD;
+  const tb = b.threshold ?? DEFAULT_SCORE_THRESHOLD;
+  if (ta !== tb) out.push(`Score needed for a pick: ${ta} → ${tb}`);
+  if (a.skipInSpike !== b.skipInSpike) out.push(b.skipInSpike ? "Now skips cards already spiking" : "No longer skips cards already spiking");
+  return out;
+}
+
 export const PART_LABELS: Record<ScorePart, string> = {
   persistence: "Rising day after day",
   breadth: "Other printings rising",
@@ -511,6 +541,8 @@ export interface ReviewSuggestion {
   currentHits: number;
   pValue: number;
   tuning: ModelTuning;
+  /** What starting it would change, in words (absent on reviews written before this was recorded). */
+  changes?: string[];
 }
 
 export interface ReviewWinner {
@@ -561,6 +593,8 @@ export interface ReviewChange {
   horizon: number | null;
   rate: number | null;
   currentRate: number | null;
+  /** Exactly what changed, in words ("Other printings rising: 33 → 47 points"). */
+  details?: string[];
 }
 
 /** Self-tuning won't make a change it (or the owner) undid within this many days. */

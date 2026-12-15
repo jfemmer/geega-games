@@ -5,6 +5,7 @@ import { getSupabaseAdmin } from "../_lib/supabaseAdmin.js";
 import { referralCategoryLabel } from "../../src/store/lib/referralTypes.js";
 import { isPhotoRequestOverdue } from "../../src/store/lib/photoRequestTypes.js";
 import { formatPriceDate, priceAlertsAdminPath } from "../../src/admin/utils/priceWatch.js";
+import { parseAdoptedTuning } from "../../src/admin/utils/marketIntel.js";
 
 type NotificationKind =
   | "order"
@@ -15,7 +16,8 @@ type NotificationKind =
   | "scan"
   | "inventory"
   | "photo_request"
-  | "price_alert";
+  | "price_alert"
+  | "market_intel";
 
 type NotificationTone = "info" | "warning" | "danger" | "success";
 
@@ -55,8 +57,46 @@ const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
 /** How long a daily price check stays in the bell. */
 const PRICE_ALERT_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
+/** How long a change the Market Intelligence model made to itself stays in the bell. */
+const MODEL_CHANGE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
-async function buildCandidates(): Promise<NotificationCandidate[]> {
+/**
+ * OWNER ONLY (Market Intelligence is): when self-tuning changed the model in
+ * the last week, what it changed. Read from the single settings row; if it
+ * can't be read (or the feature isn't set up), the bell carries on without it.
+ */
+async function marketIntelCandidates(): Promise<NotificationCandidate[]> {
+  try {
+    const { data, error } = await (getSupabaseAdmin().rpc as unknown as (f: string, a: unknown) => PromiseLike<{ data: unknown; error: { message: string } | null }>)(
+      "mi_get_settings",
+      { p: {} },
+    );
+    if (error || !data || typeof data !== "object") return [];
+    const adopted = parseAdoptedTuning((data as Record<string, unknown>).model_weights);
+    if (!adopted?.auto || !adopted.adoptedAt) return [];
+    const at = new Date(adopted.adoptedAt).getTime();
+    if (!Number.isFinite(at) || Date.now() - at > MODEL_CHANGE_WINDOW_MS) return [];
+    const back = adopted.variant === "previous";
+    const changes = adopted.changes ?? [];
+    const shown = changes.slice(0, 2).join("; ");
+    const more = changes.length > 2 ? `; and ${changes.length - 2} more` : "";
+    return [
+      {
+        key: `market_intel:model:${adopted.adoptedAt}`,
+        kind: "market_intel",
+        tone: "info",
+        title: back ? "Market Intelligence went back to its previous weights" : "Market Intelligence tuned itself",
+        detail: `${back ? "The last change did worse. " : ""}${shown ? `${shown}${more}.` : `Now using: ${adopted.label}.`} From the next run.`,
+        at: adopted.adoptedAt,
+        href: "/admin_dashboard/market-intel/review",
+      },
+    ];
+  } catch {
+    return [];
+  }
+}
+
+async function buildCandidates(ownerOnly: NotificationCandidate[] = []): Promise<NotificationCandidate[]> {
   const admin = getSupabaseAdmin();
 
   const [
@@ -156,7 +196,7 @@ async function buildCandidates(): Promise<NotificationCandidate[]> {
     throw new HttpError(500, "Could not load live notification data.");
   }
 
-  const notifications: NotificationCandidate[] = [];
+  const notifications: NotificationCandidate[] = [...ownerOnly];
 
   // Price alerts are extra: if they can't be read, the rest of the bell still works.
   if (priceRunRes.error) {
@@ -402,9 +442,9 @@ async function buildCandidates(): Promise<NotificationCandidate[]> {
     .slice(0, 40);
 }
 
-async function notificationsForUser(userId: string): Promise<LiveNotification[]> {
+async function notificationsForUser(userId: string, role: string): Promise<LiveNotification[]> {
   const admin = getSupabaseAdmin();
-  const candidates = await buildCandidates();
+  const candidates = await buildCandidates(role === "admin" ? await marketIntelCandidates() : []);
   if (candidates.length === 0) return [];
 
   const { data: stateRows, error } = await admin
@@ -461,7 +501,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const staff = await requireStaff(req);
 
     if (req.method === "GET") {
-      const notifications = await notificationsForUser(staff.userId);
+      const notifications = await notificationsForUser(staff.userId, staff.role);
       return sendJson(res, 200, {
         notifications,
         unreadCount: notifications.filter((item) => item.unread).length,
@@ -482,7 +522,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         dismissed_at: now,
       });
     } else if (body.action === "mark_all_read") {
-      const current = await notificationsForUser(staff.userId);
+      const current = await notificationsForUser(staff.userId, staff.role);
       await Promise.all(
         current
           .filter((item) => item.unread)
@@ -492,7 +532,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       throw new HttpError(400, "Invalid notification action.");
     }
 
-    const notifications = await notificationsForUser(staff.userId);
+    const notifications = await notificationsForUser(staff.userId, staff.role);
     return sendJson(res, 200, {
       notifications,
       unreadCount: notifications.filter((item) => item.unread).length,

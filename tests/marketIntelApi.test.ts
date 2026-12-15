@@ -340,10 +340,12 @@ describe("daily review", () => {
     expect(state.tables.admin_audit_log[0]).toMatchObject({ action: "market_intel.model_adopted", actor_role: "admin" });
     const row = (await pg.query<{ w: Record<string, unknown> }>("select model_weights w from public.mi_settings")).rows[0];
     expect(row.w).toMatchObject({ variant: "breadth_up", previous: null, previousLabel: "Original model (heuristic-v1)" });
+    expect((row.w.changes as string[])[0]).toBe("Other printings rising: 20 → 33 points");
     // Logged to the change history (what self-tuning reads, too).
     const changes = await readChanges(blob);
     expect(changes[0]).toMatchObject({ date: "2026-12-20", kind: "adopted", auto: false, variant: "breadth_up", horizon: 14, rate: 0.2, currentRate: 0.05 });
     expect(changes[0].fromKey).toBe(tuningKey(DEFAULT_TUNING));
+    expect(changes[0].details![0]).toBe("Other printings rising: 20 → 33 points");
   });
 
   it("keeps adopted weights when the settings form is saved, and can go back to the original", async () => {
@@ -359,5 +361,6 @@ describe("daily review", () => {
     // Self-tuning won't redo what the owner reset for 60 days.
     const [reset1] = await readChanges(blob);
     expect(reset1).toMatchObject({ kind: "reset", auto: false, toKey: tuningKey(DEFAULT_TUNING), fromKey: tuningKey(variantById("breadth_up")!.apply(DEFAULT_TUNING)) });
+    expect(reset1.details![0]).toBe("Other printings rising: 33 → 20 points");
   });
 });

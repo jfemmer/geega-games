@@ -5,6 +5,7 @@ import { logAdminAction } from "../_lib/auditLog.js";
 import { HttpError, methodNotAllowed, readJsonBody, sendJson } from "../_lib/http.js";
 import { runMarketIntel, supabaseBlob, supabaseMiDb, type MiRunOutcome } from "../_lib/marketIntel.js";
 import { ORIGINAL_LABEL, readReview, recordChange, reviewDates } from "../_lib/marketIntelReview.js";
+import { diffTuning } from "../../src/admin/utils/marketIntelReview.js";
 import {
   accuracyView,
   inventoryView,
@@ -171,6 +172,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           evidence: { horizon: s.horizon, days: s.days, picks: s.picks, hits: s.hits, currentPicks: s.currentPicks, currentHits: s.currentHits, pValue: s.pValue },
           previous: was?.tuning ?? null,
           previousLabel: was?.label ?? ORIGINAL_LABEL,
+          changes: diffTuning(before.modelTuning?.tuning ?? DEFAULT_TUNING, s.tuning),
         };
       } else if (!before.modelTuning || isDefaultTuning(before.modelTuning.tuning)) {
         throw new HttpError(409, "The model already uses its original weights.");
@@ -195,6 +197,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           horizon: s?.horizon ?? null,
           rate: s && s.picks > 0 ? s.hits / s.picks : null,
           currentRate: s && s.currentPicks > 0 ? s.currentHits / s.currentPicks : null,
+          details: diffTuning(before.modelTuning?.tuning ?? DEFAULT_TUNING, next?.tuning ?? DEFAULT_TUNING),
         });
       } catch (err) {
         console.warn("[/api/admin/market-intel] couldn't log the model change", err instanceof Error ? err.message : err);

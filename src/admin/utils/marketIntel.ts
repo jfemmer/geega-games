@@ -212,6 +212,8 @@ export interface AdoptedTuning {
   variant: string;
   /** What the model was called before this change (for going back). */
   previousLabel?: string;
+  /** What this change did to the weights before it, in words. */
+  changes?: string[];
   label: string;
   adoptedAt: string;
   reviewDate: string;
@@ -266,6 +268,7 @@ export function parseAdoptedTuning(raw: unknown): AdoptedTuning | null {
   if (r.auto === true) out.auto = true;
   if ("previous" in r) out.previous = r.previous == null ? null : parseWeights(r.previous);
   if (typeof r.previousLabel === "string") out.previousLabel = r.previousLabel.slice(0, 200);
+  if (Array.isArray(r.changes)) out.changes = r.changes.filter((c): c is string => typeof c === "string").slice(0, 20).map((c) => c.slice(0, 200));
   return out;
 }
 

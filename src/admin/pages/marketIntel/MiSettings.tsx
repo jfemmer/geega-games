@@ -189,7 +189,18 @@ export function MiSettingsPage() {
                 <strong>{custom.label}</strong>, {custom.auto ? "chosen by self-tuning" : "adopted"} {day(custom.adoptedAt.slice(0, 10))} from the{" "}
                 {day(custom.reviewDate)} Daily Review.
               </p>
-              <ul className="gg-mi-sources">
+              {custom.changes && custom.changes.length > 0 && (
+                <>
+                  <p className="gg-mi-subhead">What that change did:</p>
+                  <ul className="gg-mi-sources" aria-label="What the last change did">
+                    {custom.changes.map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              <p className="gg-mi-subhead">Compared with the original weights:</p>
+              <ul className="gg-mi-sources" aria-label="Compared with the original weights">
                 {describeTuning(custom.tuning).map((line) => (
                   <li key={line}>{line}</li>
                 ))}
@@ -211,10 +222,19 @@ export function MiSettingsPage() {
               />
             </>
           ) : (
-            <p className="gg-muted">
-              Original weights (heuristic-v1)
-              {adopted?.auto ? `: self-tuning went back to them on ${day(adopted.adoptedAt.slice(0, 10))} because a change did worse.` : "."}
-            </p>
+            <>
+              <p className="gg-muted">
+                Original weights (heuristic-v1)
+                {adopted?.auto ? `: self-tuning went back to them on ${day(adopted.adoptedAt.slice(0, 10))} because a change did worse.` : "."}
+              </p>
+              {adopted?.auto && adopted.changes && adopted.changes.length > 0 && (
+                <ul className="gg-mi-sources" aria-label="What going back changed">
+                  {adopted.changes.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              )}
+            </>
           )}
         </SectionCard>
 

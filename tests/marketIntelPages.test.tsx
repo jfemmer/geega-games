@@ -584,12 +584,15 @@ describe("daily review", () => {
           auto: true,
           previous: null,
           previousLabel: "Original model (heuristic-v1)",
+          changes: ["Other printings rising: 20 → 33 points"],
         },
       },
     } as typeof SETTINGS_VIEW;
     show("/admin_dashboard/market-intel/settings");
     const card = (await screen.findByText("Model weights and self-tuning")).closest("section")!;
     expect(within(card).getByText(/chosen by self-tuning/)).toBeInTheDocument();
+    expect(within(card).getByRole("list", { name: "What the last change did" })).toHaveTextContent("Other printings rising: 20 → 33 points");
+    expect(within(card).getByRole("list", { name: "Compared with the original weights" })).toHaveTextContent("Other printings rising: 33 points (was 20)");
     await user.click(within(card).getByRole("button", { name: "Go back to the original weights" }));
     expect(within(await screen.findByRole("dialog")).getByText(/Self-tuning won't make this change again for 60 days/)).toBeInTheDocument();
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
@@ -613,6 +616,7 @@ describe("daily review", () => {
       horizon: 14,
       rate: 0.2,
       currentRate: 0.05,
+      details: ["Other printings rising: 20 → 33 points", "Score needed for a pick: 55 → 60"],
     };
     reviewData = {
       ...REVIEW_VIEW,
@@ -628,13 +632,20 @@ describe("daily review", () => {
     show("/admin_dashboard/market-intel/review");
     const card = (await screen.findByRole("heading", { name: "Self-tuning" })).closest("section")!;
     expect(within(card).getByText("On")).toBeInTheDocument();
-    expect(within(card).getByRole("status")).toHaveTextContent("The model changed itself today. It now uses More weight on other printings rising from the next run: 20.0% of its picks reached the target vs 5.0%.");
+    const notice = within(card).getByRole("status");
+    expect(notice).toHaveTextContent("The model changed itself today. It now uses More weight on other printings rising from the next run: 20.0% of its picks reached the target vs 5.0%.");
+    // Exactly what it changed.
+    expect(within(within(notice).getByRole("list", { name: "What changed today" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "Other printings rising: 20 → 33 points",
+      "Score needed for a pick: 55 → 60",
+    ]);
     expect(within(card).getByText(/Fitted to 41,000 graded cards \(2,050 reached the target\) at 14-day results, including popularity/)).toBeInTheDocument();
     expect(within(card).getByText("Other printings rising: 33 points (was 20)")).toBeInTheDocument();
     const history = within(card).getByRole("table", { name: "Changes to the model's weights" });
     expect(within(history).getByText("Self-tuning")).toBeInTheDocument();
     expect(within(history).getByText("You")).toBeInTheDocument();
     expect(within(history).getByText("Reset to Original model (heuristic-v1)")).toBeInTheDocument();
+    expect(within(history).getByRole("list", { name: "What changed on Dec 20" })).toHaveTextContent("Other printings rising: 20 → 33 points");
     // Already done today: no button to do it again.
     expect(screen.queryByText("Suggested change")).toBeNull();
   });
@@ -642,13 +653,22 @@ describe("daily review", () => {
   it("self-tuning: says when learning starts, and when it would adopt a suggestion itself", async () => {
     reviewData = {
       ...REVIEW_VIEW,
-      report: { ...REVIEW_REPORT, selfTuning: { on: true, lastChange: null, nextPossible: "2026-12-24" }, learned: null, learning: { horizon: 14, examples: 1_200, hits: 40, needExamples: 3000, needHits: 60 }, changes: [], autoChange: null },
+      report: {
+        ...REVIEW_REPORT,
+        suggestion: { ...REVIEW_REPORT.suggestion!, changes: ["Other printings rising: 20 → 33 points", "Rising day after day: 25 → 21 points"] },
+        selfTuning: { on: true, lastChange: null, nextPossible: "2026-12-24" },
+        learned: null,
+        learning: { horizon: 14, examples: 1_200, hits: 40, needExamples: 3000, needHits: 60 },
+        changes: [],
+        autoChange: null,
+      },
     };
     show("/admin_dashboard/market-intel/review");
     const card = (await screen.findByRole("heading", { name: "Self-tuning" })).closest("section")!;
     expect(within(card).getByText(/It starts learning once it has 3,000 graded cards with at least 60 that reached the target \(1,200 and 40 so far/)).toBeInTheDocument();
     expect(within(card).getByText(/None yet/)).toBeInTheDocument();
     expect(screen.getByText(/Self-tuning will start it by itself from Dec 24/)).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "What it would change" })).toHaveTextContent("Rising day after day: 25 → 21 points");
     cleanup();
     reviewData = REVIEW_VIEW; // an older review, written before self-tuning
     show("/admin_dashboard/market-intel/review");

@@ -6389,7 +6389,13 @@ html.gg-tv { font-size: clamp(16px, 1.05vw, 26px); }
   border: 1px solid rgba(47, 143, 91, 0.45);
   border-radius: 8px;
   background: rgba(47, 143, 91, 0.07);
+  margin-bottom: 12px;
 }
+.gg-mi-callout p { margin: 0; }
+.gg-mi-callout .gg-mi-changelist { margin-top: 4px; }
+.gg-mi-callout__sub { margin: 8px 0 0 !important; font-weight: 600; font-size: 0.88rem; }
+.gg-mi-changelist { margin: 4px 0 0; padding-left: 18px; font-size: 0.84rem; line-height: 1.45; color: var(--gg-text-muted, inherit); }
+.gg-mi-subhead { margin: 10px 0 2px; font-weight: 600; font-size: 0.88rem; }
 .gg-table.gg-mi-changes { min-width: 0; }
 .gg-table.gg-mi-changes td,
 .gg-table.gg-mi-changes th { white-space: normal; }

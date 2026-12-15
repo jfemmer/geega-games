@@ -46,6 +46,7 @@ import {
   TUNING_VARIANTS,
   UNDO_BLOCK_DAYS,
   describeTuning,
+  diffTuning,
   evidenceOf,
   pctText,
   reasonsFor,
@@ -793,6 +794,7 @@ export function buildReviewReport(input: ReportInput): ReviewReport {
         currentHits: model[1],
         pValue: pick.v.pValue ?? 0,
         tuning: normalizeTuning(pick.tuning),
+        changes: diffTuning(current, pick.tuning),
       }
     : null;
 
@@ -1210,6 +1212,7 @@ async function selfTune(input: ReviewRunInput, s: NonNullable<ReviewReport["sugg
     : s.variant === LEARNED_VARIANT.id
       ? `Learned from the data (${shortDate(priceDate)})`
       : s.label;
+  const details = diffTuning(current, tuning);
   const next: AdoptedTuning = {
     tuning,
     variant: s.variant,
@@ -1220,6 +1223,7 @@ async function selfTune(input: ReviewRunInput, s: NonNullable<ReviewReport["sugg
     auto: true,
     previous: isDefaultTuning(current) ? null : current,
     previousLabel: currentLabel,
+    changes: details,
   };
   const saved = await input.db.rpc<Record<string, unknown>>("mi_save_settings", { model_weights: next });
   const savedTuning = (saved?.model_weights ?? null) as { tuning?: ModelTuning } | null;
@@ -1235,6 +1239,7 @@ async function selfTune(input: ReviewRunInput, s: NonNullable<ReviewReport["sugg
     horizon: s.horizon,
     rate: s.picks > 0 ? s.hits / s.picks : null,
     currentRate: s.currentPicks > 0 ? s.currentHits / s.currentPicks : null,
+    details,
   };
   await recordChange(input.blob, change, changes);
   return change;
