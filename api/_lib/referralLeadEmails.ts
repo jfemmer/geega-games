@@ -26,12 +26,22 @@ import {
   type ReferralLeadPhotosAddedData,
 } from "./emails/ReferralLeadPhotosAdded.js";
 import {
+  ReferralLeadPhotosRequest,
+  referralLeadPhotosRequestSubject,
+  referralLeadPhotosRequestText,
+  type ReferralLeadPhotosRequestData,
+} from "./emails/ReferralLeadPhotosRequest.js";
+import {
   ADD_PHOTOS_PATH,
   REFERRAL_CONTACT_METHODS,
   REFERRAL_HANDOFF_OPTIONS,
   REFERRAL_SIZE_OPTIONS,
+  REFERRAL_LEAD_STATUSES,
+  isReferralCategory,
   optionLabel,
   referralCategoryLabel,
+  referralPhotoTips,
+  type ReferralLeadStatus,
 } from "../../src/store/lib/referralTypes.js";
 
 // Emails for /api/referral-leads and /api/referral-lead-photos. Same trust
@@ -150,10 +160,7 @@ export async function sendReferralLeadConfirmation(leadId: string): Promise<Resu
     categoriesLabel: categoriesLabel(lead.categories),
     preferredContact: optionLabel(REFERRAL_CONTACT_METHODS, lead.preferred_contact_method) ?? "Email",
     photoCount: lead.photo_paths.length,
-    addPhotosUrl: (() => {
-      const path = addPhotosPath(lead.id);
-      return path ? `${siteUrl()}${path}` : null;
-    })(),
+    addPhotosUrl: absoluteAddPhotosUrl(lead.id),
     siteUrl: siteUrl(),
     logoUrl: logoUrl(),
     supportEmail: ServerEnv.replyTo(),
@@ -171,13 +178,56 @@ export async function sendReferralLeadConfirmation(leadId: string): Promise<Resu
   });
 }
 
+function absoluteAddPhotosUrl(leadId: string): string | null {
+  const path = addPhotosPath(leadId);
+  return path ? `${siteUrl()}${path}` : null;
+}
+
+/**
+ * Asks the seller for more photos, with their add-photos link: sent when
+ * staff mark a partner lead "Needs more photos". The idempotency key holds
+ * the lead's photo count, so asking again only emails once they've added
+ * photos since the last ask (re-picking the status by mistake doesn't).
+ */
+export async function sendReferralLeadPhotosRequest(leadId: string): Promise<Result> {
+  const lead = await loadLead(leadId);
+  if (!lead) return { status: "skipped", reason: "lead-not-found" };
+
+  const data: ReferralLeadPhotosRequestData = {
+    firstName: lead.first_name,
+    referenceNumber: lead.reference_number,
+    categoriesLabel: categoriesLabel(lead.categories),
+    tips: referralPhotoTips(lead.categories.filter(isReferralCategory)),
+    addPhotosUrl: absoluteAddPhotosUrl(lead.id),
+    siteUrl: siteUrl(),
+    logoUrl: logoUrl(),
+    supportEmail: ServerEnv.replyTo(),
+  };
+
+  return sendTrackedEmail({
+    emailType: "referral_lead_photos_request",
+    idempotencyKey: `referral-lead-photos-request-${lead.id}-${lead.photo_paths.length}`,
+    to: lead.email,
+    from: ServerEnv.fromOrders(),
+    replyTo: ServerEnv.replyTo(),
+    subject: referralLeadPhotosRequestSubject(data),
+    react: React.createElement(ReferralLeadPhotosRequest, data),
+    text: referralLeadPhotosRequestText(data),
+  });
+}
+
 /**
  * Tells staff a seller added photos to their request after sending it (push
  * + email with links to the new photos). If the lead is already with a
  * partner store, says so: the store doesn't have the new photos, and staff
- * decide what goes to stores. One email per batch of photos.
+ * decide what goes to stores. If the lead was waiting on photos ("Needs more
+ * photos"), `returnedTo` is the status it went back to. One email per batch.
  */
-export async function sendReferralLeadPhotosAdded(leadId: string, addedPaths: string[]): Promise<Result> {
+export async function sendReferralLeadPhotosAdded(
+  leadId: string,
+  addedPaths: string[],
+  opts: { returnedTo?: ReferralLeadStatus | null } = {},
+): Promise<Result> {
   if (addedPaths.length === 0) return { status: "skipped", reason: "no-photos" };
   const lead = await loadLead(leadId);
   if (!lead) return { status: "skipped", reason: "lead-not-found" };
@@ -209,6 +259,7 @@ export async function sendReferralLeadPhotosAdded(leadId: string, addedPaths: st
     addedCount: addedPaths.length,
     totalCount: lead.photo_paths.length,
     storeName,
+    returnedTo: opts.returnedTo ? (optionLabel(REFERRAL_LEAD_STATUSES, opts.returnedTo) ?? opts.returnedTo) : null,
     photoUrls: await signedPhotoUrls(addedPaths),
     photoLinkDays: REFERRAL_PHOTO_LINK_DAYS,
     leadUrl,
@@ -224,6 +275,7 @@ export async function sendReferralLeadPhotosAdded(leadId: string, addedPaths: st
     body: [
       shortName(lead.first_name, lead.last_name),
       `${photosLabel(data.totalCount)} in all`,
+      data.returnedTo ? `back to ${data.returnedTo}` : null,
       storeName ? `already with ${storeName} — send them on` : null,
     ]
       .filter(Boolean)

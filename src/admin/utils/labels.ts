@@ -378,6 +378,7 @@ export const TRANSACTION_PREFERENCE_LABELS: Record<string, string> = {
 };
 export const REFERRAL_LEAD_STATUS_TONE: Record<ReferralLeadStatus, BadgeTone> = {
   new: "gold",
+  needs_more_photos: "warning",
   sent_to_partner: "purple",
   closed: "neutral",
 };

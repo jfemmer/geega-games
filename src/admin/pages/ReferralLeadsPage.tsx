@@ -37,8 +37,11 @@ import {
 // Each lead goes to one store from its drawer
 // ("Partner store": the store and the seller are emailed, and the outcome and
 // finder's fee are recorded there). New → Sent to partner → Closed (or back
-// to New when a store passes). The Referral links card above the list has
-// those pages' addresses to copy or share.
+// to New when a store passes). "Needs more photos" (like the Magic sell
+// requests) emails the seller their add-photos link; when they add photos the
+// lead comes back to New, or to Sent to partner if a store has it. The
+// Referral links card above the list has those pages' addresses to copy or
+// share.
 
 type TabKey = "all" | ReferralLeadStatus;
 
@@ -285,9 +288,21 @@ function ReferralLeadDrawer({
     if (!lead || status === lead.status) return;
     setSavingStatus(true);
     try {
-      await referralLeadsRepository.setStatus(lead.id, status);
+      const { photosRequest } = await referralLeadsRepository.setStatus(lead.id, status);
       onStatusChanged(status);
-      toast.success(`Marked ${statusLabel(status).toLowerCase()}.`);
+      if (status !== "needs_more_photos") {
+        toast.success(`Marked ${statusLabel(status).toLowerCase()}.`);
+      } else if (photosRequest === "sent") {
+        toast.success(`Marked needs more photos — emailed ${lead.firstName} a link to add photos.`);
+      } else if (photosRequest === "deduped") {
+        toast.info(
+          `Marked needs more photos. ${lead.firstName} was already asked and hasn't added photos since, so no new email went out.`,
+        );
+      } else {
+        toast.error(
+          `Marked needs more photos, but the email to ${lead.firstName} didn't send. Email them from the button above.`,
+        );
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not update the status.");
     } finally {
@@ -409,12 +424,22 @@ function ReferralLeadDrawer({
               {lead.sourcePath ? ` (from ${lead.sourcePath})` : ""}.
             </div>
           </div>
+          {lead.status === "needs_more_photos" && (
+            <div className="gg-inline-note gg-inline-note--warning">
+              <Icon name="info" size={16} />
+              <div>
+                Waiting on {lead.firstName} for more photos. When they add some, this lead moves back to
+                New — or to Sent to partner if a store has it — and you get a notification.
+              </div>
+            </div>
+          )}
           <div className="gg-form-grid">
             <SelectField
               label="Status"
               value={lead.status}
               disabled={savingStatus}
               onChange={(e) => void changeStatus(e.target.value as ReferralLeadStatus)}
+              hint={`Choosing “Needs more photos” emails ${lead.firstName} a link to add photos.`}
             >
               {REFERRAL_LEAD_STATUSES.map((s) => (
                 <option key={s.value} value={s.value}>

@@ -6,7 +6,7 @@ import { verifyGuestToken } from "./_lib/guestAccess.js";
 import { isValidDraftId, listDraftPhotos } from "./_lib/sell.js";
 import { sendReferralLeadPhotosAdded } from "./_lib/referralLeadEmails.js";
 import { ServerEnv } from "./_lib/env.js";
-import { REFERRAL_MAX_PHOTOS } from "../src/store/lib/referralTypes.js";
+import { REFERRAL_MAX_PHOTOS, type ReferralLeadStatus } from "../src/store/lib/referralTypes.js";
 
 // GET  /api/referral-lead-photos?r=<lead id>&t=<token>
 //      What the add-photos page (/add-photos) shows: the request's reference
@@ -29,6 +29,10 @@ import { REFERRAL_MAX_PHOTOS } from "../src/store/lib/referralTypes.js";
 //   - the append is a compare-and-swap on photo_paths (the row must still
 //     hold exactly what was read), so two uploads at once can't drop each
 //     other's photos.
+//
+// A lead staff marked "Needs more photos" goes back to "sent_to_partner" when
+// a store has it (a pending partner referral), otherwise to "new", in the
+// same update — and the page says the store asked (`photosRequested`).
 //
 // New photos stay with Geega Games until staff pass them on. If the lead is
 // already with a partner store, the staff notice says the store doesn't have
@@ -80,7 +84,20 @@ function view(lead: LeadRow) {
     photoCount: lead.photo_paths.length,
     maxPhotos: REFERRAL_MAX_PHOTOS,
     closed: lead.status === "closed",
+    photosRequested: lead.status === "needs_more_photos",
   };
+}
+
+/** Where a "Needs more photos" lead goes once photos come in. */
+async function statusAfterPhotos(admin: Admin, leadId: string): Promise<ReferralLeadStatus> {
+  const { data, error } = await admin
+    .from("partner_referrals")
+    .select("id")
+    .eq("referral_lead_id", leadId)
+    .eq("outcome", "pending")
+    .limit(1);
+  if (error) throw new HttpError(500, "We couldn't save your photos. Please try again.");
+  return data && data.length > 0 ? "sent_to_partner" : "new";
 }
 
 function closedMessage(): string {
@@ -133,15 +150,18 @@ async function addPhotos(admin: Admin, leadId: string, body: Body) {
     }
     const added = fresh.slice(0, room);
     const next = [...existing, ...added];
+    const returnedTo = lead.status === "needs_more_photos" ? await statusAfterPhotos(admin, lead.id) : null;
 
     const current = pgArrayLiteral(existing);
-    const { data, error } = await admin
+    let update = admin
       .from("referral_leads")
-      .update({ photo_paths: next })
+      .update(returnedTo ? { photo_paths: next, status: returnedTo } : { photo_paths: next })
       .eq("id", lead.id)
       .contains("photo_paths", current)
-      .containedBy("photo_paths", current)
-      .select("id");
+      .containedBy("photo_paths", current);
+    // Changing the status too: only if staff haven't changed it meanwhile.
+    if (returnedTo) update = update.eq("status", lead.status);
+    const { data, error } = await update.select("id");
     if (error) {
       console.error("[/api/referral-lead-photos] update failed:", error.message, "lead:", lead.id);
       throw new HttpError(500, "We couldn't save your photos. Please try again.");
@@ -149,13 +169,13 @@ async function addPhotos(admin: Admin, leadId: string, body: Body) {
     if (data && data.length > 0) {
       // Best-effort: the photos are saved either way.
       try {
-        await sendReferralLeadPhotosAdded(lead.id, added);
+        await sendReferralLeadPhotosAdded(lead.id, added, { returnedTo });
       } catch (err) {
         console.error("[/api/referral-lead-photos] staff notice failed:", err, "lead:", lead.id);
       }
       return { added: added.length, skipped: fresh.length - added.length, photoCount: next.length };
     }
-    // photo_paths changed since it was read (another upload finished first): read again.
+    // photo_paths (or the status) changed since it was read: read again.
   }
   throw new HttpError(409, "Your photos couldn't be saved just now. Please try again.");
 }

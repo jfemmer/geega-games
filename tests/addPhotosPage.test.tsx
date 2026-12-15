@@ -134,4 +134,10 @@ describe("AddPhotosPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/closed/);
     expect(screen.getByText("1 photo ready to send")).toBeInTheDocument();
   });
+
+  it("says photos were asked for when the request is waiting on them", async () => {
+    fetchMock.mockImplementationOnce(() => respond(200, { ok: true, lead: { ...LEAD_VIEW, photoCount: 2, photosRequested: true } }));
+    render(<AddPhotosPage />);
+    expect(await screen.findByText(/we need a few more photos so a partner store can make you an offer/i)).toBeInTheDocument();
+  });
 });

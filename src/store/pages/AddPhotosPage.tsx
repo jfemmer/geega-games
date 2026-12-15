@@ -29,6 +29,8 @@ type LeadView = {
   photoCount: number;
   maxPhotos: number;
   closed: boolean;
+  /** Staff marked the request "Needs more photos". */
+  photosRequested?: boolean;
 };
 
 type State =
@@ -175,7 +177,7 @@ function AddPhotosForm({
       const added = Number(body.added) || 0;
       const photoCount = Number(body.photoCount) || lead.photoCount + added;
       photoUploads.clearPhotos();
-      onDone({ ...lead, photoCount }, added, Number(body.skipped) || 0);
+      onDone({ ...lead, photoCount, photosRequested: added > 0 ? false : lead.photosRequested }, added, Number(body.skipped) || 0);
     } catch (err) {
       setError(err instanceof Error ? err.message : "We couldn't save your photos. Please try again.");
     } finally {
@@ -189,9 +191,11 @@ function AddPhotosForm({
       <p className="gg-addphotos-sub">
         Hi {lead.firstName} — these go with your request <strong>{lead.referenceNumber}</strong>
         {label ? ` to sell ${label}` : ""}.{" "}
-        {lead.photoCount > 0
-          ? `It has ${photosLabel(lead.photoCount)} so far.`
-          : "The partner store makes its offer from photos, so a few now saves a round of back-and-forth."}
+        {lead.photosRequested
+          ? "We need a few more photos so a partner store can make you an offer — clear, well-lit ones help most."
+          : lead.photoCount > 0
+            ? `It has ${photosLabel(lead.photoCount)} so far.`
+            : "The partner store makes its offer from photos, so a few now saves a round of back-and-forth."}
       </p>
     </>
   );

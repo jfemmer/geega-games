@@ -181,4 +181,54 @@ describe("sendReferralLeadPhotosAdded", () => {
     expect(sent).toEqual([]);
     expect(pushes).toEqual([]);
   });
+
+  it("says when a lead waiting on photos went back to New", async () => {
+    await senders.sendReferralLeadPhotosAdded(leadId, ["new/2.jpg"], { returnedTo: "new" });
+    expect(sent[0].react.props.returnedTo).toBe("New");
+    expect(sent[0].text).toContain("It was marked Needs more photos and is back in New.");
+    expect(pushes[0].body).toContain("back to New");
+  });
+});
+
+describe("sendReferralLeadPhotosRequest", () => {
+  it("asks the seller for photos, with tips and their add-photos link", async () => {
+    await senders.sendReferralLeadPhotosRequest(leadId);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      emailType: "referral_lead_photos_request",
+      to: "sam@example.com",
+      subject: "A few more photos, please — GG-R-100005",
+    });
+    const props = sent[0].react.props;
+    expect(props.addPhotosUrl).toBe(`https://geega-games.com${senders.addPhotosPath(leadId)}`);
+    expect(props.tips).toEqual(expect.arrayContaining([expect.stringMatching(/alt arts/i)]));
+    expect(sent[0].text).toContain("may pay Geega Games a referral fee");
+  });
+
+  it("only asks again once they've added photos since the last ask", async () => {
+    await senders.sendReferralLeadPhotosRequest(leadId);
+    await senders.sendReferralLeadPhotosRequest(leadId);
+    expect(sent[0].idempotencyKey).toBe(sent[1].idempotencyKey);
+    state.tables.referral_leads[0].photo_paths = ["new/1.jpg"];
+    await senders.sendReferralLeadPhotosRequest(leadId);
+    expect(sent[2].idempotencyKey).not.toBe(sent[0].idempotencyKey);
+  });
+
+  it("asks them to reply with photos when there's no link", async () => {
+    const secret = process.env.EMAIL_TOKEN_SECRET;
+    delete process.env.EMAIL_TOKEN_SECRET;
+    try {
+      await senders.sendReferralLeadPhotosRequest(leadId);
+    } finally {
+      process.env.EMAIL_TOKEN_SECRET = secret;
+    }
+    expect(sent[0].react.props.addPhotosUrl).toBeNull();
+    expect(sent[0].text).toContain("reply to this email with your photos");
+  });
+
+  it("skips a deleted lead", async () => {
+    state.tables.referral_leads = [];
+    expect(await senders.sendReferralLeadPhotosRequest(leadId)).toMatchObject({ status: "skipped" });
+    expect(sent).toEqual([]);
+  });
 });

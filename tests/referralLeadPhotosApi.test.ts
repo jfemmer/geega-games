@@ -30,9 +30,11 @@ const state: {
   updates: number;
   /** Runs once just before the next update lands: another upload finishing first. */
   beforeUpdate: (() => void) | null;
-} = { leads: [], draftFiles: [], updates: 0, beforeUpdate: null };
+  /** partner_referrals rows: which store has which lead. */
+  referrals: { referral_lead_id: string; outcome: string }[];
+} = { leads: [], draftFiles: [], updates: 0, beforeUpdate: null, referrals: [] };
 
-const notified: { leadId: string; added: string[] }[] = [];
+const notified: { leadId: string; added: string[]; returnedTo?: string | null }[] = [];
 
 /** Parses the quoted literal the handler sends for cs./cd. filters. */
 function parseLiteral(lit: string): string[] {
@@ -44,6 +46,23 @@ function parseLiteral(lit: string): string[] {
 vi.mock("../api/_lib/supabaseAdmin.js", () => ({
   getSupabaseAdmin: () => ({
     from: (table: string) => {
+      if (table === "partner_referrals") {
+        const filters: Record<string, unknown> = {};
+        const q = {
+          select: () => q,
+          eq: (col: string, value: unknown) => {
+            filters[col] = value;
+            return q;
+          },
+          limit: async () => ({
+            data: state.referrals.filter((r) =>
+              Object.entries(filters).every(([col, value]) => (r as Record<string, unknown>)[col] === value),
+            ),
+            error: null,
+          }),
+        };
+        return q;
+      }
       if (table !== "referral_leads") throw new Error(`unexpected table ${table}`);
       return {
         select: () => ({
@@ -54,28 +73,41 @@ vi.mock("../api/_lib/supabaseAdmin.js", () => ({
             },
           }),
         }),
-        update: (payload: { photo_paths: string[] }) => ({
+        update: (payload: { photo_paths: string[]; status?: string }) => ({
           eq: (_col: string, id: string) => ({
             contains: (_c: string, has: string) => ({
-              containedBy: (_c2: string, within: string) => ({
-                select: async () => {
+              containedBy: (_c2: string, within: string) => {
+                let statusMustBe: string | null = null;
+                const run = async () => {
                   if (state.beforeUpdate) {
-                    const run = state.beforeUpdate;
+                    const hook = state.beforeUpdate;
                     state.beforeUpdate = null;
-                    run();
+                    hook();
                   }
                   const lead = state.leads.find((l) => l.id === id);
                   if (!lead) return { data: [], error: null };
                   const current = new Set(lead.photo_paths);
                   const a = parseLiteral(has);
                   const b = parseLiteral(within);
-                  const ok = a.every((p) => current.has(p)) && lead.photo_paths.every((p) => b.includes(p));
+                  const ok =
+                    a.every((p) => current.has(p)) &&
+                    lead.photo_paths.every((p) => b.includes(p)) &&
+                    (statusMustBe === null || lead.status === statusMustBe);
                   if (!ok) return { data: [], error: null };
                   lead.photo_paths = payload.photo_paths;
+                  if (payload.status) lead.status = payload.status;
                   state.updates += 1;
                   return { data: [{ id }], error: null };
-                },
-              }),
+                };
+                const chain = {
+                  eq: (_c3: string, status: string) => {
+                    statusMustBe = status;
+                    return chain;
+                  },
+                  select: run,
+                };
+                return chain;
+              },
             }),
           }),
         }),
@@ -93,8 +125,8 @@ vi.mock("../api/_lib/supabaseAdmin.js", () => ({
 }));
 
 vi.mock("../api/_lib/referralLeadEmails.js", () => ({
-  sendReferralLeadPhotosAdded: vi.fn(async (leadId: string, added: string[]) => {
-    notified.push({ leadId, added });
+  sendReferralLeadPhotosAdded: vi.fn(async (leadId: string, added: string[], opts?: { returnedTo?: string | null }) => {
+    notified.push({ leadId, added, ...(opts?.returnedTo ? { returnedTo: opts.returnedTo } : {}) });
     return { status: "sent" };
   }),
 }));
@@ -154,6 +186,7 @@ beforeEach(() => {
   state.draftFiles = ["a.jpg", "b.jpg", "c.jpg"];
   state.updates = 0;
   state.beforeUpdate = null;
+  state.referrals = [];
   notified.length = 0;
 });
 
@@ -171,6 +204,7 @@ describe("GET /api/referral-lead-photos", () => {
         photoCount: 0,
         maxPhotos: 30,
         closed: false,
+        photosRequested: false,
       },
     });
     expect(JSON.stringify(res.body)).not.toContain("sam@example.com");
@@ -263,6 +297,58 @@ describe("POST /api/referral-lead-photos", () => {
     const res = await post([path("a.jpg")]);
     expect(res.body).toMatchObject({ ok: true, added: 1, photoCount: 2 });
     expect(state.leads[0].photo_paths).toEqual(["other-draft/z.jpg", path("a.jpg")]);
+  });
+});
+
+describe("a lead marked Needs more photos", () => {
+  it("tells the page the store asked for photos", async () => {
+    state.leads[0].status = "needs_more_photos";
+    const res = await invoke({ method: "GET", query: { r: LEAD, t: token() } });
+    expect((res.body.lead as Record<string, unknown>).photosRequested).toBe(true);
+  });
+
+  it("goes back to New when photos come in", async () => {
+    state.leads[0].status = "needs_more_photos";
+    const res = await post([path("a.jpg")]);
+    expect(res.body).toMatchObject({ ok: true, added: 1 });
+    expect(state.leads[0].status).toBe("new");
+    expect(notified).toEqual([{ leadId: LEAD, added: [path("a.jpg")], returnedTo: "new" }]);
+  });
+
+  it("goes back to Sent to partner when a store has it", async () => {
+    state.leads[0].status = "needs_more_photos";
+    state.referrals = [
+      { referral_lead_id: LEAD, outcome: "passed" },
+      { referral_lead_id: LEAD, outcome: "pending" },
+    ];
+    await post([path("a.jpg")]);
+    expect(state.leads[0].status).toBe("sent_to_partner");
+    expect(notified[0].returnedTo).toBe("sent_to_partner");
+  });
+
+  it("ignores a store that already passed", async () => {
+    state.leads[0].status = "needs_more_photos";
+    state.referrals = [{ referral_lead_id: LEAD, outcome: "passed" }];
+    await post([path("a.jpg")]);
+    expect(state.leads[0].status).toBe("new");
+  });
+
+  it("leaves other statuses alone", async () => {
+    state.leads[0].status = "sent_to_partner";
+    await post([path("a.jpg")]);
+    expect(state.leads[0].status).toBe("sent_to_partner");
+    expect(notified[0].returnedTo).toBeUndefined();
+  });
+
+  it("doesn't undo a status staff changed while the photos were saving", async () => {
+    state.leads[0].status = "needs_more_photos";
+    state.beforeUpdate = () => {
+      state.leads[0].status = "sent_to_partner";
+    };
+    const res = await post([path("a.jpg")]);
+    expect(res.body).toMatchObject({ ok: true, added: 1 });
+    expect(state.leads[0].status).toBe("sent_to_partner");
+    expect(state.leads[0].photo_paths).toEqual([path("a.jpg")]);
   });
 });
 

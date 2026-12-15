@@ -27,6 +27,8 @@ export type ReferralLeadPhotosAddedData = {
   totalCount: number;
   /** The partner store the lead is with right now, if any. */
   storeName: string | null;
+  /** The status label the lead went back to, if it was "Needs more photos". */
+  returnedTo: string | null;
   /** Signed links to the photos just added. */
   photoUrls: string[];
   photoLinkDays: number;
@@ -45,7 +47,8 @@ export function referralLeadPhotosAddedSubject(d: ReferralLeadPhotosAddedData): 
 }
 
 function summary(d: ReferralLeadPhotosAddedData): string {
-  return `${d.sellerName} added ${photosLabel(d.addedCount)} to their ${d.categoriesLabel} request (${photosLabel(d.totalCount)} in all).`;
+  const back = d.returnedTo ? ` It was marked Needs more photos and is back in ${d.returnedTo}.` : "";
+  return `${d.sellerName} added ${photosLabel(d.addedCount)} to their ${d.categoriesLabel} request (${photosLabel(d.totalCount)} in all).${back}`;
 }
 
 function nextStep(d: ReferralLeadPhotosAddedData): string {

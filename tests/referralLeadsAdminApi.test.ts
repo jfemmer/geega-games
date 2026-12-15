@@ -3,7 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 // /api/admin/referral-leads/:id is the only way to change a partner lead
 // (referral_leads has no write grant for `authenticated` — see its
 // migration). Staff-only, and it may only ever set `status` to one of the
-// three workflow values.
+// workflow values. Moving a lead to "Needs more photos" emails the seller.
 
 beforeAll(() => {
   process.env.SUPABASE_URL = "https://x.invalid";
@@ -15,7 +15,20 @@ const state: {
   updated: Record<string, unknown> | null;
   table: string | null;
   found: boolean;
-} = { user: null, updated: null, table: null, found: true };
+  /** The lead's status before the change. */
+  currentStatus: string;
+  /** What the photo-request email reports, or "throw". */
+  photosRequestResult: string;
+} = { user: null, updated: null, table: null, found: true, currentStatus: "new", photosRequestResult: "sent" };
+
+const photoRequests: string[] = [];
+vi.mock("../api/_lib/referralLeadEmails.js", () => ({
+  sendReferralLeadPhotosRequest: vi.fn(async (id: string) => {
+    photoRequests.push(id);
+    if (state.photosRequestResult === "throw") throw new Error("resend down");
+    return { status: state.photosRequestResult };
+  }),
+}));
 
 vi.mock("../api/_lib/supabaseAdmin.js", () => ({
   getSupabaseAdmin: () => ({
@@ -26,6 +39,14 @@ vi.mock("../api/_lib/supabaseAdmin.js", () => ({
       }),
     },
     from: (table: string) => ({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: state.found ? { id: "lead-1", status: state.currentStatus } : null,
+            error: null,
+          }),
+        }),
+      }),
       update: (patch: Record<string, unknown>) => {
         state.table = table;
         state.updated = patch;
@@ -68,6 +89,9 @@ beforeEach(() => {
   state.updated = null;
   state.table = null;
   state.found = true;
+  state.currentStatus = "new";
+  state.photosRequestResult = "sent";
+  photoRequests.length = 0;
 });
 
 describe("PATCH /api/admin/referral-leads/:id", () => {
@@ -115,5 +139,43 @@ describe("PATCH /api/admin/referral-leads/:id", () => {
     const { req, res } = makeReqRes({ status: "closed" }, STAFF);
     await handler(req as never, res as never);
     expect(res.statusCode).toBe(404);
+  });
+
+  it("moving a lead to Needs more photos emails the seller and says so", async () => {
+    state.user = { id: "u1", app_metadata: { role: "staff" } };
+    const { req, res } = makeReqRes({ status: "needs_more_photos" }, STAFF);
+    await handler(req as never, res as never);
+    expect(res.statusCode).toBe(200);
+    expect(state.updated).toEqual({ status: "needs_more_photos" });
+    expect(photoRequests).toEqual(["lead-1"]);
+    expect(res.body).toEqual({ ok: true, photosRequest: "sent" });
+  });
+
+  it("doesn't email again when the lead is already waiting on photos", async () => {
+    state.user = { id: "u1", app_metadata: { role: "staff" } };
+    state.currentStatus = "needs_more_photos";
+    const { req, res } = makeReqRes({ status: "needs_more_photos" }, STAFF);
+    await handler(req as never, res as never);
+    expect(res.statusCode).toBe(200);
+    expect(photoRequests).toEqual([]);
+    expect(res.body).toEqual({ ok: true });
+  });
+
+  it("other statuses send nothing", async () => {
+    state.user = { id: "u1", app_metadata: { role: "staff" } };
+    const { req, res } = makeReqRes({ status: "closed" }, STAFF);
+    await handler(req as never, res as never);
+    expect(photoRequests).toEqual([]);
+    expect(res.body).toEqual({ ok: true });
+  });
+
+  it("keeps the new status when the email fails, and reports it", async () => {
+    state.user = { id: "u1", app_metadata: { role: "staff" } };
+    state.photosRequestResult = "throw";
+    const { req, res } = makeReqRes({ status: "needs_more_photos" }, STAFF);
+    await handler(req as never, res as never);
+    expect(res.statusCode).toBe(200);
+    expect(state.updated).toEqual({ status: "needs_more_photos" });
+    expect(res.body).toEqual({ ok: true, photosRequest: "failed" });
   });
 });
