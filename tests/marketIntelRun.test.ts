@@ -85,8 +85,15 @@ const cards: Card[] = [
   { n: 1, name: "Rising Star", oracle: ORACLE_A, rarity: "rare", price: (i) => [Math.round(600 * 1.03 ** (i + 8)), Math.round(1500 * 1.03 ** (i + 8))] },
   { n: 2, name: "Rising Star", oracle: ORACLE_A, rarity: "rare", price: (i) => [Math.round(700 * 1.03 ** (i + 8)), null] },
   { n: 3, name: "Rising Star", oracle: ORACLE_A, rarity: "rare", price: (i) => [Math.round(450 * 1.03 ** (i + 8)), null] },
-  // A spike two days before day 0, fading after.
-  { n: 4, name: "Spiky", oracle: "eeeeeeee-0000-4000-8000-000000000004", rarity: "mythic", price: (i) => [i < -2 ? 1000 : i <= 0 ? 1700 : Math.max(1100, 1700 - i * 80), null] },
+  // A card that trades every day (its price ticks up and down) spiking two days
+  // before day 0, fading after: a real spike, which momentum chases.
+  {
+    n: 4,
+    name: "Spiky",
+    oracle: "eeeeeeee-0000-4000-8000-000000000004",
+    rarity: "mythic",
+    price: (i) => [(i < -2 ? 1000 : i <= 0 ? 1700 : Math.max(1100, 1700 - i * 80)) + (Math.abs(i) % 2) * 15, null],
+  },
   // An $80 card climbing 4.5% a day (no other printings): pricey enough that a
   // simulated buy can take a real profit after fees.
   { n: 6, name: "Big Riser", oracle: "eeeeeeee-0000-4000-8000-000000000006", rarity: "mythic", price: (i) => [Math.round(8000 * 1.045 ** (i + 8)), null] },

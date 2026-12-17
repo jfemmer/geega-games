@@ -121,6 +121,15 @@ function HowToRead({ targetPct, windowDays }: { targetPct: number; windowDays: n
             more than {targetPct}%.
           </dd>
         </div>
+        <div>
+          <dt>Prices and TCGplayer</dt>
+          <dd>
+            Prices are TCGplayer&rsquo;s market price for the exact version (foil or regular), taken each morning, so a card that&rsquo;s still
+            moving can be a day behind. The <strong>TCGplayer</strong> link opens that same version. <strong>Unconfirmed spike</strong> means
+            today&rsquo;s price jumped in a single day on a card that rarely sells (or by more than 300%) — often one sale at a high asking
+            price. Such cards are kept out of new picks until more sales confirm the price; tap <strong>Details</strong> for the numbers.
+          </dd>
+        </div>
       </dl>
     </details>
   );

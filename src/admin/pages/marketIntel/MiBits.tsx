@@ -12,15 +12,19 @@ import {
   STAGE_LABELS,
   STRATEGY_LABELS,
   addDaysIso,
+  TCG_PRINTING,
   changeSincePct,
   formatChangePct,
   scryfallImageUrl,
+  spikeText,
   targetProgress,
+  tcgplayerProductUrl,
   type MiAction,
   type MiFinish,
   type MiOutcome,
   type MiPrediction,
   type MiRun,
+  type MiSpike,
   type MiStage,
   type MiStrategy,
 } from "../../utils/marketIntel";
@@ -36,6 +40,7 @@ export function CardCell({
   setName,
   collectorNumber,
   finish,
+  tcgplayerId,
   children,
 }: {
   scryfallId: string;
@@ -44,6 +49,8 @@ export function CardCell({
   setName?: string | null;
   collectorNumber: string;
   finish: MiFinish;
+  /** Adds a TCGplayer link that opens this exact version (foil or regular). */
+  tcgplayerId?: number | null;
   children?: ReactNode;
 }) {
   return (
@@ -61,6 +68,7 @@ export function CardCell({
           {setName ?? setCode}
           {collectorNumber ? ` · #${collectorNumber}` : ""}
           {finish !== "nonfoil" && <Badge tone="gold">{FINISH_SHORT[finish]}</Badge>}
+          {tcgplayerId ? <TcgLink id={tcgplayerId} finish={finish} /> : null}
         </span>
         {children}
       </div>
@@ -68,10 +76,48 @@ export function CardCell({
   );
 }
 
+/** TCGplayer's page for this exact version (it opens on the regular version otherwise). */
+export function TcgLink({ id, finish, children }: { id: number; finish: MiFinish; children?: ReactNode }) {
+  return (
+    <a
+      className="gg-mi-tcglink"
+      href={tcgplayerProductUrl(id, finish)}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={`Open the ${TCG_PRINTING[finish]} version on TCGplayer`}
+    >
+      {children ?? "TCGplayer"}
+    </a>
+  );
+}
+
+/** Today's price rests on a jump we can't trust yet (see spikeText). */
+export function SpikeBadge({ spike }: { spike: MiSpike | null | undefined }) {
+  if (!spike) return null;
+  return (
+    <span className="gg-mi-spike" title={spikeText(spike)}>
+      <Badge tone="warning">Unconfirmed spike</Badge>
+    </span>
+  );
+}
+
 export function PredictionCard({ p, children }: { p: MiPrediction; children?: ReactNode }) {
   return (
-    <CardCell scryfallId={p.scryfallId} name={p.cardName} setCode={p.setCode} setName={p.setName} collectorNumber={p.collectorNumber} finish={p.finish}>
+    <CardCell
+      scryfallId={p.scryfallId}
+      name={p.cardName}
+      setCode={p.setCode}
+      setName={p.setName}
+      collectorNumber={p.collectorNumber}
+      finish={p.finish}
+      tcgplayerId={p.tcgplayerId}
+    >
       {children}
+      {p.spike && (
+        <span className="gg-mi-badges">
+          <SpikeBadge spike={p.spike} />
+        </span>
+      )}
     </CardCell>
   );
 }

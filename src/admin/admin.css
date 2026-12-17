@@ -6211,6 +6211,10 @@ html.gg-tv { font-size: clamp(16px, 1.05vw, 26px); }
 .gg-mi-foot { margin: 12px 0 0; line-height: 1.5; }
 .gg-mi-more { display: flex; justify-content: flex-end; margin-top: 8px; }
 .gg-mi-warn { margin: 10px 0 0; color: var(--gg-warning); font-size: 0.86rem; }
+.gg-mi-tcglink { white-space: nowrap; }
+/* The set line wraps (set · number, Foil, TCGplayer) instead of squeezing the set name to a letter a line on phones. */
+.gg-mi .gg-cardcell__set { flex-wrap: wrap; row-gap: 2px; }
+.gg-mi-spike { display: inline-flex; vertical-align: middle; }
 .gg-mi-stack { display: inline-flex; flex-direction: column; gap: 3px; align-items: flex-start; }
 .gg-mi-right { text-align: right; }
 .gg-mi-stack.gg-mi-right { align-items: flex-end; }

@@ -15,6 +15,7 @@ import {
   type MiFinish,
   type MiSetTrend,
   type MiSettings,
+  type MiSpike,
   type MiStage,
   type MiWatchItem,
   type ScoreWeights,
@@ -239,7 +240,14 @@ export interface ModelParams {
   scoreThreshold: number;
   watchThreshold: number;
   cooldownDays: number;
+  /** A one-day rise above this is never trusted on its own (unless the whole card is surging). */
   maxJumpPct: number;
+  /** A one-day rise of this much on a card that rarely sells is unconfirmed… */
+  spikeJumpPct: number;
+  /** …"rarely sells": its price changed on at most this many days in the last 14 (each change is a sale or more). */
+  thinMaxMoves: number;
+  /** Not when another printing of the card rose this much in the week too: a card-wide move (e.g. an unban) is real. */
+  cardWideRisePct: number;
   perCard: number;
   /** Only when the owner adopted different weights (absent: the originals, so the version is unchanged). */
   weights?: ScoreWeights;
@@ -263,6 +271,9 @@ export function modelParamsFrom(
     watchThreshold: Math.max(0, (adopted?.threshold ?? DEFAULT_SCORE_THRESHOLD) - 20),
     cooldownDays: 14,
     maxJumpPct: 300,
+    spikeJumpPct: 50,
+    thinMaxMoves: 4,
+    cardWideRisePct: 50,
     perCard: 2,
     ...(adopted ? { weights: adopted.weights } : {}),
     ...(adopted?.skipInSpike ? { skipInSpike: true } : {}),
@@ -276,6 +287,9 @@ export function versionParams(p: ModelParams) {
     targetPct: p.targetPct,
     windowDays: p.windowDays,
     maxJumpPct: p.maxJumpPct,
+    spikeJumpPct: p.spikeJumpPct,
+    thinMaxMoves: p.thinMaxMoves,
+    cardWideRisePct: p.cardWideRisePct,
     minHistoryDays: 7,
   };
   return {
@@ -300,6 +314,10 @@ export interface Features {
   down7: number;
   /** Biggest single-step rise in the last 7 days, %. */
   jump7: number;
+  /** The price just before that rise (null: no rise). */
+  jumpFromCents: number | null;
+  /** Days the price changed (over 0.5%) in the last 14: few means the card rarely sells. */
+  moves14: number;
   /** Standard deviation of daily % moves over the last 14 days. */
   vol14: number | null;
   /** Days with a price in the history. */
@@ -345,6 +363,7 @@ export function seriesFeatures(h: PriceHistory, row: number, kind: number, look:
   let up7 = 0;
   let down7 = 0;
   let jump7 = 0;
+  let jumpFromCents: number | null = null;
   let prev: number | null = null;
   for (let i = look.from7; i <= look.today; i++) {
     const v = h.data[base + i];
@@ -353,16 +372,23 @@ export function seriesFeatures(h: PriceHistory, row: number, kind: number, look:
       const step = (v - prev) / prev;
       if (step > 0.005) up7++;
       else if (step < -0.005) down7++;
-      jump7 = Math.max(jump7, step * 100);
+      if (step * 100 > jump7) {
+        jump7 = step * 100;
+        jumpFromCents = prev;
+      }
     }
     prev = v;
   }
   const logs: number[] = [];
+  let moves14 = 0;
   prev = null;
   for (let i = look.from14; i <= look.today; i++) {
     const v = h.data[base + i];
     if (!(v > 0)) continue;
-    if (prev != null) logs.push(Math.log(v / prev) * 100);
+    if (prev != null) {
+      logs.push(Math.log(v / prev) * 100);
+      if (Math.abs(v - prev) > prev * 0.005) moves14++;
+    }
     prev = v;
   }
   let vol14: number | null = null;
@@ -381,9 +407,33 @@ export function seriesFeatures(h: PriceHistory, row: number, kind: number, look:
     up7,
     down7,
     jump7: Math.round(jump7 * 100) / 100,
+    jumpFromCents,
+    moves14,
     vol14,
     days,
   };
+}
+
+/**
+ * Whether today's price rests on a jump we can't trust yet — an "unconfirmed
+ * spike" — and why:
+ *
+ *   thin:    a one-day rise of 50%+ on a card whose price changed on 4 or
+ *            fewer of the last 14 days. On a card that rarely sells, one sale
+ *            at a high asking price resets TCGplayer's market price, and with
+ *            no more sales it just sits there, so a price "holding" proves
+ *            nothing. It's confirmed once the card keeps trading (more price
+ *            changes) — or the jump drops out of the week.
+ *   extreme: a one-day rise of more than 300%, on any card.
+ *
+ * Neither applies when another printing of the same card rose 50%+ this week
+ * too: a card-wide move (an unban, a new combo) is real news, not one sale.
+ */
+export function spikeReason(f: Features, otherPrintingsSurging: number, p: Pick<ModelParams, "maxJumpPct" | "spikeJumpPct" | "thinMaxMoves">): MiSpike["reason"] | null {
+  if (otherPrintingsSurging > 0) return null;
+  if (f.jump7 > p.maxJumpPct) return "extreme";
+  if (f.jump7 >= p.spikeJumpPct && f.moves14 <= p.thinMaxMoves) return "thin";
+  return null;
 }
 
 /* ------------------------------------------------------------------ *
@@ -507,7 +557,9 @@ export interface Candidate {
   f: Features;
   /** Meets every rule for the strategies (min price, history, not suspect, predictable). */
   eligible: boolean;
+  /** Today's price rests on an unconfirmed spike (see spikeReason): never picked or shown as a trend. */
   suspect: boolean;
+  spike: MiSpike | null;
   score: number | null;
   parts: ScoreParts | null;
   stage: MiStage;
@@ -535,8 +587,10 @@ export function analyzeMarket(h: PriceHistory, meta: Map<string, PrintingMeta>, 
   const d = h.dates.length;
   const week = look.back[7];
 
-  // Pass 1: which printings are rising (any finish), per card, for breadth.
+  // Pass 1: which printings are rising (any finish), per card, for breadth;
+  // and which are surging (a card-wide move, for the spike rule).
   const risingRows = new Map<string, Set<number>>();
+  const surgingRows = new Map<string, Set<number>>();
   const risingKinds = new Uint8Array(h.ids.length);
   if (week >= 0) {
     for (let row = 0; row < h.ids.length; row++) {
@@ -551,6 +605,11 @@ export function analyzeMarket(h: PriceHistory, meta: Map<string, PrintingMeta>, 
             const set = risingRows.get(oracle) ?? new Set<number>();
             set.add(row);
             risingRows.set(oracle, set);
+            if ((now - then) * 100 >= then * p.cardWideRisePct) {
+              const surging = surgingRows.get(oracle) ?? new Set<number>();
+              surging.add(row);
+              surgingRows.set(oracle, surging);
+            }
           }
         }
       }
@@ -571,7 +630,12 @@ export function analyzeMarket(h: PriceHistory, meta: Map<string, PrintingMeta>, 
       const rising = m.oracleId ? risingRows.get(m.oracleId) : undefined;
       const otherPrintingsRising = rising ? rising.size - (rising.has(row) ? 1 : 0) : 0;
       const otherFinishRising = (risingKinds[row] & ~(1 << k)) !== 0;
-      const suspect = f.jump7 > p.maxJumpPct && otherPrintingsRising === 0;
+      const surging = m.oracleId ? surgingRows.get(m.oracleId) : undefined;
+      const otherPrintingsSurging = surging ? surging.size - (surging.has(row) ? 1 : 0) : 0;
+      const reason = spikeReason(f, otherPrintingsSurging, p);
+      const suspect = reason != null;
+      const spike: MiSpike | null =
+        reason && f.jumpFromCents != null ? { reason, fromCents: f.jumpFromCents, cents, jumpPct: f.jump7, moves14: f.moves14 } : null;
       const eligible = m.predictable && !suspect && cents >= p.minPriceCents && f.c7 != null;
       const card = contextFor(m, releases, today);
       const scored = eligible ? scoreFeatures(f, { otherPrintingsRising, otherFinishRising }, p, card) : null;
@@ -585,6 +649,7 @@ export function analyzeMarket(h: PriceHistory, meta: Map<string, PrintingMeta>, 
         f,
         eligible,
         suspect,
+        spike,
         score: scored?.score ?? null,
         parts: scored?.parts ?? null,
         stage: stageOf(f, p),
@@ -740,6 +805,7 @@ export function storedFeatures(c: Candidate): Record<string, number | null> {
     up7: c.f.up7,
     down7: c.f.down7,
     jump7: c.f.jump7,
+    moves14: c.f.moves14,
     vol14: c.f.vol14,
     days: c.f.days,
     breadth: c.otherPrintingsRising,

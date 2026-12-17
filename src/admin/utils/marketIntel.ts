@@ -568,8 +568,29 @@ export function scryfallImageUrl(scryfallId: string): string {
   return `https://cards.scryfall.io/small/front/${id[0]}/${id[1]}/${id}.jpg`;
 }
 
-export function tcgplayerProductUrl(productId: number): string {
-  return `https://www.tcgplayer.com/product/${productId}`;
+/**
+ * A card's TCGplayer page, opened on the version we price: foil (and foil
+ * etched, which has its own product) or regular. Without it TCGplayer shows
+ * the regular version's prices, which for old foils can be a tenth of the
+ * foil's.
+ */
+export function tcgplayerProductUrl(productId: number, finish?: MiFinish): string {
+  const base = `https://www.tcgplayer.com/product/${productId}`;
+  if (!finish) return base;
+  return `${base}?Printing=${finish === "nonfoil" ? "Normal" : "Foil"}`;
+}
+
+/** What TCGplayer calls the version a row prices. */
+export const TCG_PRINTING: Record<MiFinish, string> = { nonfoil: "regular", foil: "foil", etched: "foil etched" };
+
+/** In words, for a badge's tooltip and the prediction drawer. */
+export function spikeText(s: MiSpike): string {
+  const from = `$${(s.fromCents / 100).toFixed(2)}`;
+  const to = `$${(s.cents / 100).toFixed(2)}`;
+  const jump = `${Math.round(s.jumpPct)}%`;
+  return s.reason === "extreme"
+    ? `Jumped ${jump} in a single day (${from} → ${to}), and no other printing of the card moved like that. Treat ${to} as unconfirmed until more sales back it up.`
+    : `Jumped ${jump} in a single day (${from} → ${to}) on a card that rarely sells (its price changed on ${s.moves14} of the last 14 days). One sale at a high asking price can do that, so ${to} isn't confirmed until the card keeps trading near it.`;
 }
 
 /** "+12.3%" / "−4.0%" (a real minus sign). */
@@ -699,6 +720,8 @@ export interface MiPrediction {
   netCents: number | null;
   lastCents: number | null;
   lastDate: string | null;
+  /** Set by the views when today's price for this card is an unconfirmed spike. */
+  spike?: MiSpike | null;
 }
 
 /** A purchase-price quote for one printing + finish (from the daily report). */
@@ -752,6 +775,18 @@ export interface MiWatchItem {
   reason: "below_threshold" | "cooldown" | "daily_cap" | "diversity" | "already_spiking";
 }
 
+/** A price resting on a jump we can't trust yet (marketIntelModel.spikeReason). */
+export interface MiSpike {
+  /** thin: a big one-day jump on a card that rarely sells; extreme: a one-day jump of more than 300%. */
+  reason: "thin" | "extreme";
+  /** The price before the jump, and today's. */
+  fromCents: number;
+  cents: number;
+  jumpPct: number;
+  /** Days the price changed in the last 14. */
+  moves14: number;
+}
+
 export interface MiReport {
   v: 1;
   priceDate: string;
@@ -759,6 +794,8 @@ export interface MiReport {
   historyDays: number;
   /** "<scryfallId>|<finish>" → market cents today, for every card the store owns. */
   marks: Record<string, number>;
+  /** "<scryfallId>|<finish>" → today's price is an unconfirmed spike, for cards under test or in stock (absent on reports before this was recorded). */
+  spikes?: Record<string, MiSpike>;
   trends: { sets: MiSetTrend[]; cards: MiCardTrend[]; watchlist: MiWatchItem[] };
   /** "<scryfallId>|<finish>" → quote, for open model predictions. */
   sourcing: Record<string, MiSourcing>;
@@ -790,6 +827,8 @@ export interface MiOwnedRow {
   advice: ActionAdvice | null;
   lowestBuyCents: number | null;
   maxBuyCents: number | null;
+  /** Today's market price is an unconfirmed spike. */
+  spike?: MiSpike | null;
 }
 
 export interface MiOpportunity {

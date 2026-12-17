@@ -226,6 +226,20 @@ export async function latestReport(blob: MiBlob): Promise<MiReport | null> {
   return report;
 }
 
+/**
+ * Labels predictions whose latest price is today's and rests on an
+ * unconfirmed spike (the report lists those, for cards under test or in
+ * stock). Older prices aren't labeled: the report only covers today.
+ */
+export function withSpikes<T extends MiPrediction>(preds: T[], report: MiReport | null): T[] {
+  const spikes = report?.spikes;
+  if (!spikes || !report) return preds;
+  return preds.map((p) => {
+    const spike = p.lastDate === report.priceDate ? spikes[seriesKey(p.scryfallId.toLowerCase(), p.finish)] : undefined;
+    return spike ? { ...p, spike } : p;
+  });
+}
+
 /* ------------------------------------------------------------------ *
  * Inventory cross-reference
  * ------------------------------------------------------------------ */
@@ -325,7 +339,7 @@ export function buildInventory(
   priceDate: string,
 ): { owned: MiOwnedRow[]; opportunities: MiOpportunity[] } {
   const groups = groupOwned(lines);
-  const byKey = latestByKey(open);
+  const byKey = latestByKey(withSpikes(open, report));
   const owned: MiOwnedRow[] = [];
   for (const [key, p] of byKey) {
     const g = groups.get(key);
@@ -362,6 +376,7 @@ export function buildInventory(
       }),
       lowestBuyCents: lowest?.cents ?? null,
       maxBuyCents: maxBuy,
+      spike: report?.spikes?.[key] ?? null,
     });
   }
   owned.sort((a, b) => (b.potentialIncreaseCents ?? 0) - (a.potentialIncreaseCents ?? 0) || a.cardName.localeCompare(b.cardName));
@@ -425,7 +440,9 @@ export async function overviewView(ctx: MiCtx) {
   const open = await openModel(ctx, day);
   // The newest day that has model predictions (a run can add none: cooldowns).
   const newest = (await listPredictions(ctx, { strategy: "model", limit: 1 })).rows[0];
-  const today = newest ? (await listPredictions(ctx, { strategy: "model", from: newest.priceDate, to: newest.priceDate, limit: 8 })).rows : [];
+  const today = newest
+    ? withSpikes((await listPredictions(ctx, { strategy: "model", from: newest.priceDate, to: newest.priceDate, limit: 8 })).rows, report)
+    : [];
   const { owned } = buildInventory(lines, open, report, settings, day ?? "");
   return {
     settings,
@@ -456,13 +473,16 @@ export async function predictionsView(ctx: MiCtx) {
   return {
     priceDate: day,
     settings,
-    rows: open.map((p) => {
+    rows: withSpikes(open, report).map((p) => {
       const key = seriesKey(p.scryfallId.toLowerCase(), p.finish);
-      const lowest = lowestVerified(report?.sourcing[key]);
+      const sourcing = report?.sourcing[key];
+      const lowest = lowestVerified(sourcing);
       return {
         ...p,
         ownedQty: groups.get(key)?.quantity ?? 0,
         lowestBuyCents: lowest?.cents ?? null,
+        // TCGplayer's cheapest listing, next to its market price: a market far above it is worth a look.
+        tcgLowCents: sourcing?.tcgLowCents ?? null,
         maxBuyCents: maxBuyCents(p.targetCents, settings),
       };
     }),
@@ -507,14 +527,19 @@ export function resultsFilters(q: Record<string, unknown>) {
 
 export async function resultsView(ctx: MiCtx, q: Record<string, unknown>) {
   const f = resultsFilters(q);
-  const [list, accuracyRaw, runs] = await Promise.all([listPredictions(ctx, f), ctx.db.rpc<Row>("mi_accuracy", {}), runsOf(ctx, 7)]);
+  const [list, accuracyRaw, runs, report] = await Promise.all([
+    listPredictions(ctx, f),
+    ctx.db.rpc<Row>("mi_accuracy", {}),
+    runsOf(ctx, 7),
+    latestReport(ctx.blob),
+  ]);
   const accuracy = toAccuracy(accuracyRaw);
   return {
     filters: f,
     // The latest price day, for "day N of 30".
     priceDate: currentDay(runs),
     total: list.total,
-    rows: list.rows,
+    rows: withSpikes(list.rows, report),
     outcomes: accuracy.outcomes,
     trades: accuracy.trades,
   };
@@ -588,10 +613,10 @@ export async function reviewView(ctx: MiCtx, q: Record<string, unknown>) {
 }
 
 export async function predictionDetailView(ctx: MiCtx, id: number) {
-  const raw = await ctx.db.rpc<Row | null>("mi_prediction_detail", { id });
+  const [raw, report] = await Promise.all([ctx.db.rpc<Row | null>("mi_prediction_detail", { id }), latestReport(ctx.blob)]);
   if (!raw || !raw.prediction) return null;
   return {
-    prediction: toPrediction(raw.prediction),
+    prediction: withSpikes([toPrediction(raw.prediction)], report)[0],
     commitment: (raw.prediction.commitment as string) ?? null,
     modelVersion: raw.model_version ?? null,
     trades: (raw.trades ?? []) as Row[],
