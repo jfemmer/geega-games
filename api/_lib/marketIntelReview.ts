@@ -194,7 +194,8 @@ export function decodeCandidateSnapshot(buf: Buffer): CandidateSnapshot | null {
 
 function featuresOf(r: SnapRow): Features {
   const [c1, c3, c7, c14, c30, up7, down7, jump7, vol14] = r.f;
-  return { c1, c3, c7, c14, c30, up7, down7, jump7, vol14, days: 0 };
+  // Scoring doesn't use the spike facts (snapshots only hold cards that passed the spike rule).
+  return { c1, c3, c7, c14, c30, up7, down7, jump7, jumpFromCents: null, moves14: 0, vol14, days: 0 };
 }
 
 export function contextOf(r: SnapRow): CardContext | null {

@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { SectionCard } from "../../components/ui/Card";
+import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { DataTable, type Column } from "../../components/ui/DataTable";
 import { Pagination } from "../../components/ui/Nav";
@@ -21,6 +22,8 @@ const SORTS: { value: Sort; label: string }[] = [
   { value: "potential", label: "Value gain on your stock" },
 ];
 
+/** TCGplayer's market price 1.5× its cheapest listing or more: the market price may rest on a sale or two. */
+const farAboveLow = (r: PredictionRow) => r.tcgLowCents != null && r.tcgLowCents > 0 && (r.lastCents ?? r.entryCents) >= r.tcgLowCents * 1.5;
 const sinceEntry = (r: PredictionRow) => (r.lastCents != null ? ((r.lastCents - r.entryCents) / r.entryCents) * 100 : null);
 
 export function MiPredictions({ onNavigate }: { onNavigate: (path: string) => void }) {
@@ -109,6 +112,17 @@ export function MiPredictions({ onNavigate }: { onNavigate: (path: string) => vo
           <span className="gg-mi-nowrap">
             Now {money(r.lastCents ?? r.entryCents)} <Change pct={sinceEntry(r)} />
           </span>
+          {r.tcgLowCents != null && (
+            <span className="gg-mi-nowrap">
+              <Muted>TCGplayer low {money(r.tcgLowCents)}</Muted>
+              {farAboveLow(r) && (
+                <span className="gg-mi-spike" title="TCGplayer's market price is well above its cheapest listing: check recent sales before relying on it.">
+                  {" "}
+                  <Badge tone="warning">Well above low</Badge>
+                </span>
+              )}
+            </span>
+          )}
           <Muted>
             {today ? `${Math.max(0, r.windowDays - daysBetween(r.priceDate, today))} days left` : `within ${r.windowDays} days`}
           </Muted>

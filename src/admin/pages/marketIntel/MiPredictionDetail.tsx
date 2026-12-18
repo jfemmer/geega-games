@@ -1,6 +1,6 @@
 import { Modal } from "../../components/ui/Modal";
 import { ErrorState, TableSkeleton } from "../../components/ui/States";
-import { SELL_REASON_LABELS, STRATEGY_LABELS, addDaysIso, type MiSellReason } from "../../utils/marketIntel";
+import { SELL_REASON_LABELS, STRATEGY_LABELS, addDaysIso, spikeText, type MiSellReason } from "../../utils/marketIntel";
 import { useMiView, type PredictionDetail } from "./miApi";
 import { CheckpointTable, OutcomeBadge, Pnl, PredictionCard, StageBadge, StrategyBadge } from "./MiBits";
 import { day, money } from "./miFormat";
@@ -97,6 +97,12 @@ function Detail({ id }: { id: number }) {
           <OutcomeBadge outcome={p.outcome} />
         </span>
       </PredictionCard>
+      {p.spike && (
+        <p className="gg-mi-warn" role="note">
+          <strong>Unconfirmed spike.</strong> {spikeText(p.spike)} It&rsquo;s kept out of new picks and trends until then; this
+          prediction&rsquo;s results use the price as recorded.
+        </p>
+      )}
 
       <dl className="gg-mi-dl">
         <dt>Claim</dt>

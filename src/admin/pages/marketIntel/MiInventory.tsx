@@ -3,9 +3,9 @@ import { Button } from "../../components/ui/Button";
 import { DataTable, type Column } from "../../components/ui/DataTable";
 import { EmptyState, ErrorState, TableSkeleton } from "../../components/ui/States";
 import { formatCents } from "../../utils/format";
-import { tcgplayerProductUrl, type MiOpportunity, type MiOwnedRow } from "../../utils/marketIntel";
+import { TCG_PRINTING, type MiOpportunity, type MiOwnedRow } from "../../utils/marketIntel";
 import { useMiView, type InventoryData } from "./miApi";
-import { ActionBadge, CardCell, Muted, Pnl, PredictionCard, StageBadge } from "./MiBits";
+import { ActionBadge, CardCell, Muted, Pnl, PredictionCard, SpikeBadge, StageBadge, TcgLink } from "./MiBits";
 import { day, money } from "./miFormat";
 
 function sourceLine(label: string, status: string | undefined) {
@@ -40,7 +40,15 @@ export function MiInventory({ onNavigate }: { onNavigate: (path: string) => void
       key: "card",
       header: "Card",
       render: (o) => (
-        <CardCell scryfallId={o.scryfallId} name={o.cardName} setCode={o.setCode} setName={o.setName} collectorNumber={o.collectorNumber} finish={o.finish}>
+        <CardCell
+          scryfallId={o.scryfallId}
+          name={o.cardName}
+          setCode={o.setCode}
+          setName={o.setName}
+          collectorNumber={o.collectorNumber}
+          finish={o.finish}
+          tcgplayerId={o.prediction?.tcgplayerId}
+        >
           <button className="gg-mi-link" onClick={() => onNavigate(`/admin_dashboard/inventory?search=${encodeURIComponent(o.cardName)}`)}>
             {o.quantity} in stock
             {o.listedMinCents != null &&
@@ -49,6 +57,11 @@ export function MiInventory({ onNavigate }: { onNavigate: (path: string) => void
           {o.advice && (
             <span className="gg-mi-phone-only gg-mi-badges" title={o.advice.reason}>
               <ActionBadge action={o.advice.action} />
+            </span>
+          )}
+          {o.spike && (
+            <span className="gg-mi-badges">
+              <SpikeBadge spike={o.spike} />
             </span>
           )}
         </CardCell>
@@ -128,14 +141,9 @@ export function MiInventory({ onNavigate }: { onNavigate: (path: string) => void
       render: (o) => (
         <span className="gg-mi-stack">
           <span className="gg-mi-nowrap">
-            {o.prediction.tcgplayerId ? (
-              <a href={tcgplayerProductUrl(o.prediction.tcgplayerId)} target="_blank" rel="noopener noreferrer">
-                TCGplayer
-              </a>
-            ) : (
-              "TCGplayer"
-            )}{" "}
-            market {money(o.sourcing?.tcgMarketCents ?? o.prediction.lastCents ?? o.prediction.entryCents)}
+            {o.prediction.tcgplayerId ? <TcgLink id={o.prediction.tcgplayerId} finish={o.prediction.finish} /> : "TCGplayer"}{" "}
+            {o.prediction.finish === "nonfoil" ? "" : `${TCG_PRINTING[o.prediction.finish]} `}market{" "}
+            {money(o.sourcing?.tcgMarketCents ?? o.prediction.lastCents ?? o.prediction.entryCents)}
           </span>
           <Muted>
             Low {o.sourcing?.tcgLowCents != null ? money(o.sourcing.tcgLowCents) : data.settings.useTcgcsv ? "not found" : "off in Settings"}

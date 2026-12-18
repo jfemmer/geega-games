@@ -103,7 +103,23 @@ describe("tunings and the settings the review tests", () => {
     const original = modelParamsFrom(DEFAULT_MI_SETTINGS);
     expect(original).not.toHaveProperty("weights");
     expect(Object.keys(versionParams(original).model).sort()).toEqual(
-      ["cooldownDays", "maxJumpPct", "minPriceCents", "minRisePct", "perCard", "perDay", "scoreThreshold", "spikeThreeDayPct", "spikeWeekPct", "targetPct", "watchThreshold", "windowDays"].sort(),
+      [
+        "cardWideRisePct",
+        "cooldownDays",
+        "maxJumpPct",
+        "minPriceCents",
+        "minRisePct",
+        "perCard",
+        "perDay",
+        "scoreThreshold",
+        "spikeJumpPct",
+        "spikeThreeDayPct",
+        "spikeWeekPct",
+        "targetPct",
+        "thinMaxMoves",
+        "watchThreshold",
+        "windowDays",
+      ].sort(),
     );
     const tuned = modelParamsFrom({
       ...DEFAULT_MI_SETTINGS,

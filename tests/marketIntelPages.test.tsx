@@ -351,6 +351,46 @@ describe("pages", () => {
     expect(screen.getByText(/Grim Lavamancer/)).toBeInTheDocument();
   });
 
+  it("prices you can check: TCGplayer links open the exact version; TCGplayer low and unconfirmed spikes are shown", async () => {
+    const user = userEvent.setup();
+    const spike = { reason: "thin" as const, fromCents: 1872, cents: 4849, jumpPct: 159.03, moves14: 1 };
+    const foil = pred(2, { finish: "foil", cardName: "Dumb Ass", entryCents: 4849, targetCents: 5819, lastCents: 4849, spike });
+    api.adminFetch.mockImplementation((url: string, init?: { method: string; body?: unknown }) => {
+      const view = new URL(url, "https://x.test").searchParams.get("view");
+      if (view === "predictions") {
+        return Promise.resolve({
+          priceDate: "2026-12-11",
+          settings: DEFAULT_MI_SETTINGS,
+          rows: [
+            { ...pred(1), ownedQty: 0, lowestBuyCents: 5400, tcgLowCents: 5400, maxBuyCents: 3700 },
+            { ...foil, ownedQty: 0, lowestBuyCents: 2100, tcgLowCents: 2100, maxBuyCents: 3700 },
+          ],
+        });
+      }
+      if (view === "prediction") return (respond(url, init) as Promise<Record<string, unknown>>).then((d) => ({ ...d, prediction: foil }));
+      return respond(url, init);
+    });
+    show("/admin_dashboard/market-intel/predictions");
+    const table = await screen.findByRole("region", { name: "Open model predictions" });
+    // The foil's link opens the foil version (TCGplayer otherwise shows the regular price).
+    const links = within(table).getAllByRole("link", { name: "TCGplayer" });
+    expect(links.map((a) => a.getAttribute("href"))).toEqual([
+      "https://www.tcgplayer.com/product/240001?Printing=Normal",
+      "https://www.tcgplayer.com/product/240002?Printing=Foil",
+    ]);
+    expect(within(table).getByText("TCGplayer low $54.00")).toBeInTheDocument();
+    expect(within(table).getByText("TCGplayer low $21.00")).toBeInTheDocument();
+    // $48.49 market vs a $21.00 listing: worth a look. ($50 vs $54 isn't.)
+    expect(within(table).getAllByText("Well above low")).toHaveLength(1);
+    expect(within(table).getAllByText("Unconfirmed spike")).toHaveLength(1);
+    // The drawer says what happened, in words (a badge's tooltip doesn't work on a phone).
+    await user.click(within(table).getByRole("button", { name: "Details for Dumb Ass" }));
+    const note = (await screen.findByText(/^Unconfirmed spike\.$/)).closest("p")!;
+    expect(note).toHaveTextContent(
+      "Unconfirmed spike. Jumped 159% in a single day ($18.72 → $48.49) on a card that rarely sells (its price changed on 1 of the last 14 days).",
+    );
+  });
+
   it("emerging trends", async () => {
     show("/admin_dashboard/market-intel/trends");
     expect(await screen.findByText("Sol Ring")).toBeInTheDocument();
@@ -433,7 +473,10 @@ describe("pages", () => {
     expect(screen.getAllByText("Hold").length).toBeGreaterThan(0); // column, and under the card on phones
     expect(screen.getAllByText("+$12.00").length).toBeGreaterThan(0); // lead line and the row
     expect(screen.getByRole("link", { name: "Card Kingdom" })).toHaveAttribute("href", "https://www.cardkingdom.com/mtg/x");
-    expect(screen.getByRole("link", { name: "TCGplayer" })).toHaveAttribute("href", "https://www.tcgplayer.com/product/240001");
+    // Every TCGplayer link opens the exact version priced (this one's regular): on the card, and under "Where to buy".
+    const tcg = screen.getAllByRole("link", { name: "TCGplayer" });
+    expect(tcg.length).toBeGreaterThanOrEqual(2);
+    for (const a of tcg) expect(a).toHaveAttribute("href", "https://www.tcgplayer.com/product/240001?Printing=Normal");
     expect(screen.getByText(/NM \$54\.00 · 2 in stock/)).toBeInTheDocument();
   });
 

@@ -37,7 +37,13 @@ export interface OverviewData {
   owned: { cards: number; copies: number; potentialIncreaseCents: number };
 }
 
-export type PredictionRow = MiPrediction & { ownedQty: number; lowestBuyCents: number | null; maxBuyCents: number };
+export type PredictionRow = MiPrediction & {
+  ownedQty: number;
+  lowestBuyCents: number | null;
+  /** TCGplayer's cheapest listing (when TCGplayer Low is on in Settings and found). */
+  tcgLowCents: number | null;
+  maxBuyCents: number;
+};
 
 export interface PredictionsData {
   priceDate: string | null;

@@ -44,6 +44,7 @@ import {
   seriesKey,
   type MiFinish,
   type MiReport,
+  type MiSpike,
   type MiSettings,
   type MiSourcing,
 } from "../../src/admin/utils/marketIntel.js";
@@ -384,12 +385,14 @@ export async function runMarketIntel(options: MiRunOptions): Promise<MiRunOutcom
 
     // 8. The day's report: the store's cards, trends, purchase prices.
     const inventory = await db.rpc<InventoryLine[]>("mi_inventory_lines", {});
+    const marks = inventoryMarks(inventory, today);
     const report: MiReport = {
       v: 1,
       priceDate,
       generatedAt: new Date().toISOString(),
       historyDays: history.dates.length,
-      marks: inventoryMarks(inventory, today),
+      marks,
+      spikes: spikesFor(cands, [...tracked.map((t) => seriesKey(t.scryfall_id.toLowerCase(), t.finish)), ...Object.keys(marks)]),
       trends: { ...emergingTrends(cands), watchlist: watchItems(watch) },
       sourcing: {},
       sources: { cardkingdom: "not run", tcgcsv: "not run", checkedAt: null },
@@ -474,6 +477,14 @@ function predictionRow(strategy: "model" | "momentum" | "control", versionId: nu
     score: c.score,
     features: storedFeatures(c),
   };
+}
+
+/** Unconfirmed spikes today among the given cards (those under test and in stock), for the pages to label. */
+export function spikesFor(cands: Candidate[], keys: string[]): Record<string, MiSpike> {
+  const wanted = new Set(keys);
+  const out: Record<string, MiSpike> = {};
+  for (const c of cands) if (c.spike && wanted.has(c.key)) out[c.key] = c.spike;
+  return out;
 }
 
 /** Today's market price for every card the store owns, by printing + market finish. */

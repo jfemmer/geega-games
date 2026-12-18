@@ -159,9 +159,11 @@ describe("features and scores", () => {
 
 describe("the day's picks", () => {
   const params = { ...modelParamsFrom(DEFAULT_MI_SETTINGS), perDay: 2 };
-  // 10 days. 1–3: printings of one card climbing ~3%/day (breadth). 4: +60%
-  // spike. 5: a one-day +900% glitch. 6–30: flat filler at various prices.
-  // 31: a climbing token (never predicted).
+  // 10 days. 1–3: printings of one card climbing ~3%/day (breadth). 4: a
+  // card that never trades jumping +60% in one day (one sale: unconfirmed).
+  // 5: a one-day +900% glitch. 6–30: flat filler at various prices. 31: a
+  // climbing token (never predicted). 32: a card that trades every day
+  // jumping +58% in one day (real: it keeps trading).
   const series: Record<string, (i: number) => Prices> = {
     [id(1)]: (i) => [Math.round(800 * 1.03 ** i), Math.round(1600 * 1.03 ** i), null],
     [id(2)]: (i) => [Math.round(900 * 1.03 ** i), null, null],
@@ -169,11 +171,12 @@ describe("the day's picks", () => {
     [id(4)]: (i) => [i < 6 ? 1000 : 1600, null, null],
     [id(5)]: (i) => [i < 9 ? 300 : 3000, null, null],
     [id(31)]: (i) => [Math.round(500 * 1.04 ** i), null, null],
+    [id(32)]: (i) => [(i < 6 ? 1000 : 1600) + i * 10, null, null],
   };
   for (let n = 6; n <= 30; n++) series[id(n)] = () => [200 + n * 37, null, null];
   const h = mergeHistory(null, daysOf(10, series));
   const metas = new Map<string, PrintingMeta>();
-  for (let n = 1; n <= 31; n++) metas.set(id(n), meta(n));
+  for (let n = 1; n <= 32; n++) metas.set(id(n), meta(n));
   // 1, 2, 3 are printings of the same card.
   for (const n of [2, 3]) metas.set(id(n), meta(n, { oracleId: metas.get(id(1))!.oracleId, name: "Card 1" }));
   metas.set(id(31), meta(31, { predictable: false }));
@@ -184,6 +187,14 @@ describe("the day's picks", () => {
   it("flags a lone one-day jump as bad data and never predicts tokens", () => {
     expect(find(5).suspect).toBe(true);
     expect(find(5).eligible).toBe(false);
+    expect(find(5).spike).toMatchObject({ reason: "extreme", fromCents: 300, cents: 3000, jumpPct: 900 });
+    // A card that rarely sells, up 60% in one day: one sale, not yet a price.
+    expect(find(4).spike).toEqual({ reason: "thin", fromCents: 1000, cents: 1600, jumpPct: 60, moves14: 1 });
+    expect(find(4).eligible).toBe(false);
+    // The same jump on a card that trades every day is real.
+    expect(find(32).spike).toBeNull();
+    expect(find(32).eligible).toBe(true);
+    expect(find(32).f).toMatchObject({ moves14: 9, jumpFromCents: 1050 });
     expect(find(31).eligible).toBe(false);
     expect(find(1).otherPrintingsRising).toBe(2);
     expect(find(1).otherFinishRising).toBe(true);
@@ -200,9 +211,10 @@ describe("the day's picks", () => {
     expect(cooled.watch.find((w) => w.key === picks[0].key)?.reason).toBe("cooldown");
   });
 
-  it("momentum takes the biggest 7-day risers", () => {
+  it("momentum takes the biggest 7-day risers, but never an unconfirmed spike", () => {
     const m = selectMomentum(cands, params, new Set(), 2);
-    expect(m[0].meta.id).toBe(id(4)); // +60%
+    expect(m[0].meta.id).toBe(id(32)); // +66%, trading daily
+    expect(m.map((c) => c.meta.id)).not.toContain(id(4)); // +60% on one sale
     expect(m).toHaveLength(2);
   });
 
