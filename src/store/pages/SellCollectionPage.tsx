@@ -5,6 +5,7 @@ import {
   CREDIT_MIN_LABEL,
   OFFER_PROMISE,
   OFFER_REPLY_HOURS,
+  PAYOUT_SUMMARY,
   SINGLES_CREDIT_PERCENT,
   SINGLES_PAYPAL_MAX_PERCENT,
 } from "../lib/buyTerms";
@@ -53,10 +54,13 @@ import {
 // The payout rates and the 24-hour offer promise (confirmed 2026-11-02) come
 // from src/store/lib/buyTerms.ts; never type a rate or a turnaround here.
 //
-// Order and wording follow seller research (2026-09-27): the promises and
-// the steps come before the form, the worries sellers raise most (payment,
-// offers that change later, grading) are answered right after it, and one
-// main action — the free photo offer — is repeated down the page.
+// Order and wording follow seller research (2026-09-27): the promises come
+// before the form, the worries sellers raise most (payment, offers that
+// change later, grading) are answered after it, and one main action — the
+// free offer — is repeated down the page. The form now sits right under the
+// headline, with "How it works" and the rates after it: form tracking (Dec
+// 2026) showed the bulk page, which leads with its form, getting far more
+// visitors to start than this page did with the form three screens down.
 
 const CTA_LABEL = "Get my free offer";
 
@@ -182,7 +186,7 @@ export default function SellCollectionPage() {
         <h1>Sell your Magic: The Gathering cards or collection</h1>
         <p className="gg-collect-hero-sub">
           Binders you haven&rsquo;t opened in years, boxes from a basement or an estate, a stack of
-          MTG bulk, or a few valuable singles. Send a few photos and get an offer within{" "}
+          MTG bulk, or a few valuable singles. Tell us what you have and get an offer within{" "}
           {OFFER_REPLY_HOURS} hours. Ship from anywhere in the US, meet up with us in {HUB_CITY}, or
           we&rsquo;ll drive to you — no sorting or pricing needed.
         </p>
@@ -199,12 +203,31 @@ export default function SellCollectionPage() {
         <ShopRatingLine />
       </section>
 
+      <section className="gg-collect-section" id="quick-quote">
+        <h2>Get your free offer</h2>
+        <p className="gg-collect-lead">
+          Two quick steps: what you have, then where to send your offer. Photos help but aren&rsquo;t
+          required. We&rsquo;ll reply within {OFFER_REPLY_HOURS} hours with an offer or a few questions.
+          No card-by-card list needed.
+        </p>
+        <p className="gg-collect-lead">
+          On singles you ship to us, we pay {PAYOUT_SUMMARY} (<a href="#how-we-price">how we price</a>).
+        </p>
+        <div className="gg-referral-card">
+          <QuickPhotoQuote />
+        </div>
+        <p className="gg-area-note">
+          Rather list each card? <Link to="/sell">List your cards one by one</Link>.
+        </p>
+      </section>
+
       <section className="gg-collect-section">
         <h2>How it works</h2>
         <ol className="gg-collect-steps">
           <li>
-            <strong>Tell us what you have.</strong> Send a few photos below, or list your cards one by
-            one. &ldquo;Not sure&rdquo; is a fine answer to anything.
+            <strong>Tell us what you have.</strong> A few taps in the form above (photos help, but
+            aren&rsquo;t required), or list your cards one by one. &ldquo;Not sure&rdquo; is a fine
+            answer to anything.
           </li>
           <li>
             <strong>Get your offer within {OFFER_REPLY_HOURS} hours.</strong> One offer on the whole
@@ -223,21 +246,6 @@ export default function SellCollectionPage() {
       </section>
 
       <HowWePriceSection />
-
-      <section className="gg-collect-section" id="quick-quote">
-        <h2>Get a free offer from a few photos</h2>
-        <p className="gg-collect-lead">
-          Tell us what you have in a few taps, then add photos if you like — binder pages, box tops,
-          anything that looks valuable — and where to send your offer. We&rsquo;ll reply within{" "}
-          {OFFER_REPLY_HOURS} hours with an offer or a few questions. No card-by-card list needed.
-        </p>
-        <div className="gg-referral-card">
-          <QuickPhotoQuote />
-        </div>
-        <p className="gg-area-note">
-          Rather list each card? <Link to="/sell">List your cards one by one</Link>.
-        </p>
-      </section>
 
       <TrustSection />
 

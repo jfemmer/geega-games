@@ -24,12 +24,17 @@ import { useFormTracking } from "../lib/formTracking";
 
 // "Get a free offer" for Magic sellers, in two short steps — the way most
 // collection buyers quote now (seller research, 2026-09-25):
-//   1. What you have: a few taps (what kind of cards, roughly how many, meet
-//      up or ship) and an optional note. No personal details yet. Anything
-//      that only helps us price a big lot (age, sorted or not, condition,
-//      asking price) is folded away under "Add more detail".
-//   2. Where to send the offer: photos (optional, for a faster offer) and
-//      contact details.
+//   1. What you have: two taps (what kind of cards, roughly how many), then
+//      Next. No personal details yet. Everything else — meet up or ship, a
+//      note, and what only helps us price a big lot (age, sorted or not,
+//      condition, asking price) — is folded away under "Add a note or more
+//      detail". Form tracking (Dec 2026) showed people stopping right after
+//      "About how many cards?" with Next still a screen away, behind two more
+//      questions; now Next follows straight on.
+//   2. Where to send the offer: name and email first, then what's optional —
+//      a phone (only then: how to reach you), a ZIP when a meetup is possible,
+//      and photos, with "no photos handy? send it anyway". Leading with a big
+//      photo box made photos look required.
 // It creates a normal Sell Your Cards submission through /api/sell/submit
 // (tagged source = "quick_quote", with the collection's types and size in
 // their own fields), so it lands in the admin Buying Leads queue and uses
@@ -126,6 +131,11 @@ export default function QuickPhotoQuote({
     photos: photos.filter((p) => p.status !== "error").length,
   });
 
+  // How to reach them: what they picked, but only once they've given a phone.
+  const reachBy: SellContactInfo["preferredContactMethod"] = phone.trim() ? contactMethod : "email";
+  // Something picked on step 1: the line under Next says what's left.
+  const picked = types.length > 0 || size !== "" || description.trim() !== "";
+
   /** Shows an error message, and records that this form showed it. */
   function fail(message: string) {
     setError(message);
@@ -158,7 +168,7 @@ export default function QuickPhotoQuote({
   function next(e: React.FormEvent) {
     e.preventDefault();
     if (types.length === 0 && !description.trim()) {
-      return fail("Tell us what kind of cards you have, or add a short note.");
+      return fail("Pick what kind of cards you have — “A mix / not sure” is fine.");
     }
     goTo(2);
   }
@@ -242,9 +252,6 @@ export default function QuickPhotoQuote({
     if (!firstName.trim() || !lastName.trim() || !isValidEmail(email)) {
       return fail("Please enter your first name, last name and a valid email address.");
     }
-    if (contactMethod !== "email" && !phone.trim()) {
-      return fail("Please add a phone number, or choose email as your contact method.");
-    }
     if (!agreed) return fail("Please confirm you own or are authorized to sell these items.");
 
     setSubmitting(true);
@@ -257,7 +264,7 @@ export default function QuickPhotoQuote({
           lastName,
           email,
           phone,
-          preferredContactMethod: contactMethod,
+          preferredContactMethod: reachBy,
           city: "",
           state: "",
           zip,
@@ -302,7 +309,7 @@ export default function QuickPhotoQuote({
         <ol className="gg-referral-next">
           <li>We look over your photos and notes.</li>
           <li>
-            Within {OFFER_REPLY_HOURS} hours, we reply {CONTACT_PHRASE[contactMethod]} with an offer, or
+            Within {OFFER_REPLY_HOURS} hours, we reply {CONTACT_PHRASE[reachBy]} with an offer, or
             with a few questions if we need a closer look.
           </li>
           <li>If you accept, we set up shipping or a meetup — whichever works for you.</li>
@@ -379,33 +386,33 @@ export default function QuickPhotoQuote({
           </div>
         )}
 
-        <fieldset className="gg-qq__group">
-          <legend>Meet up or ship?</legend>
-          <div className="gg-qq__chips">
-            {HANDOFFS.map((h) => (
-              <label key={h.value} className={handoff === h.value ? "gg-qq__chip gg-qq__chip--on" : "gg-qq__chip"}>
-                <input type="radio" name="qq-handoff" checked={handoff === h.value} onChange={() => setHandoff(h.value)} />
-                {h.label}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-
-        <div className="gg-field">
-          <label htmlFor="qq-description">Anything we should know? (optional)</label>
-          <textarea
-            id="qq-description"
-            rows={3}
-            maxLength={4000}
-            placeholder="e.g. Two binders from the 2000s, a box of bulk and a few Commander decks."
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-          />
-        </div>
-
         <details className="gg-qq__more">
-          <summary>Add more detail (optional)</summary>
+          <summary>Add a note or more detail (optional)</summary>
           <div className="gg-qq__more-body">
+            <div className="gg-field">
+              <label htmlFor="qq-description">Anything we should know? (optional)</label>
+              <textarea
+                id="qq-description"
+                rows={3}
+                maxLength={4000}
+                placeholder="e.g. Two binders from the 2000s, a box of bulk and a few Commander decks."
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
+            </div>
+
+            <fieldset className="gg-qq__group">
+              <legend>Meet up or ship?</legend>
+              <div className="gg-qq__chips">
+                {HANDOFFS.map((h) => (
+                  <label key={h.value} className={handoff === h.value ? "gg-qq__chip gg-qq__chip--on" : "gg-qq__chip"}>
+                    <input type="radio" name="qq-handoff" checked={handoff === h.value} onChange={() => setHandoff(h.value)} />
+                    {h.label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+
             <fieldset className="gg-qq__group">
               <legend>How old are they, roughly?</legend>
               <div className="gg-qq__chips">
@@ -488,7 +495,11 @@ export default function QuickPhotoQuote({
         <button type="submit" className="gg-btn">
           Next: where to send your offer
         </button>
-        <p className="gg-referral-assure">Free, with no obligation to sell. No account needed.</p>
+        <p className="gg-referral-assure" aria-live="polite">
+          {picked
+            ? "That’s all we need to start. The last step takes about a minute — photos are optional."
+            : "Free, with no obligation to sell. No account needed."}
+        </p>
       </form>
     );
   }
@@ -512,19 +523,6 @@ export default function QuickPhotoQuote({
         </button>
       </p>
 
-      <div className="gg-field">
-        <span className="gg-referral-label">Photos of your cards (optional, for a faster offer)</span>
-        <CollectionPhotoUpload
-          photos={photos}
-          onFilesSelected={addPhotos}
-          onRemove={removePhoto}
-          onRetry={retryPhoto}
-        />
-        <p className="gg-card-meta">
-          Binder pages, the tops of boxes, and close-ups of anything you think is valuable all help.
-        </p>
-      </div>
-
       <div className="gg-form-grid">
         <div className="gg-field">
           <label htmlFor="qq-first">First name</label>
@@ -534,14 +532,42 @@ export default function QuickPhotoQuote({
           <label htmlFor="qq-last">Last name</label>
           <input id="qq-last" autoComplete="family-name" required value={lastName} onChange={(e) => setLastName(e.target.value)} />
         </div>
-        <div className="gg-field">
-          <label htmlFor="qq-email">Email</label>
-          <input id="qq-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-        </div>
-        <div className="gg-field">
-          <label htmlFor="qq-phone">Phone (optional — if you&rsquo;d rather talk or text)</label>
-          <input id="qq-phone" type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
-        </div>
+      </div>
+      <div className="gg-field">
+        <label htmlFor="qq-email">Email</label>
+        <input id="qq-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+      </div>
+      <div className="gg-field">
+        <label htmlFor="qq-phone">Phone (optional — if you&rsquo;d rather talk or text)</label>
+        <input id="qq-phone" type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+      </div>
+
+      {phone.trim() !== "" && (
+        <fieldset className="gg-sellcheckgroup">
+          <legend>Best way to reach you</legend>
+          <div className="gg-sellcheckgroup__grid">
+            {(
+              [
+                ["email", "Email"],
+                ["phone", "Phone call"],
+                ["text", "Text"],
+              ] as const
+            ).map(([value, label]) => (
+              <label key={value} className="gg-check">
+                <input
+                  type="radio"
+                  name="qq-contact-method"
+                  checked={contactMethod === value}
+                  onChange={() => setContactMethod(value)}
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+
+      {handoff !== "ship" && (
         <div className="gg-field">
           <label htmlFor="qq-zip">ZIP code (optional — helps plan a meetup)</label>
           <input
@@ -552,30 +578,21 @@ export default function QuickPhotoQuote({
             onChange={(e) => setZip(e.target.value)}
           />
         </div>
-      </div>
+      )}
 
-      <fieldset className="gg-sellcheckgroup">
-        <legend>Best way to reach you</legend>
-        <div className="gg-sellcheckgroup__grid">
-          {(
-            [
-              ["email", "Email"],
-              ["phone", "Phone call"],
-              ["text", "Text"],
-            ] as const
-          ).map(([value, label]) => (
-            <label key={value} className="gg-check">
-              <input
-                type="radio"
-                name="qq-contact-method"
-                checked={contactMethod === value}
-                onChange={() => setContactMethod(value)}
-              />
-              {label}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <div className="gg-field">
+        <span className="gg-referral-label">Photos of your cards (optional, for a faster offer)</span>
+        <CollectionPhotoUpload
+          photos={photos}
+          onFilesSelected={addPhotos}
+          onRemove={removePhoto}
+          onRetry={retryPhoto}
+        />
+        <p className="gg-card-meta">
+          Binder pages, the tops of boxes, and close-ups of anything you think is valuable all help. No
+          photos handy? Send it anyway — we&rsquo;ll ask if we need a closer look.
+        </p>
+      </div>
 
       {/* Honeypot — hidden from people and screen readers. */}
       <div className="gg-referral-hp" aria-hidden="true">

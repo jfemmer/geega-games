@@ -104,6 +104,18 @@ function SellArea({ area }: { area: SellArea }) {
         </div>
       </section>
 
+      <section className="gg-collect-section" id="quick-quote">
+        <h2>Get a free offer in {city}</h2>
+        <p className="gg-collect-lead">
+          Two quick steps — photos help but aren&rsquo;t required. We&rsquo;ll reply with an offer or a few
+          questions, then plan the trip. Rather list each card?{" "}
+          <Link to={sellFormPath("local")}>Use the full form</Link>.
+        </p>
+        <div className="gg-referral-card">
+          <QuickPhotoQuote defaultHandoff="local" />
+        </div>
+      </section>
+
       <section className="gg-collect-section">
         <dl className="gg-area-facts">
           <div>
@@ -126,18 +138,6 @@ function SellArea({ area }: { area: SellArea }) {
         <p className="gg-collect-lead">
           <strong>Also covering:</strong> {area.alsoServing.join(" · ")}
         </p>
-      </section>
-
-      <section className="gg-collect-section" id="quick-quote">
-        <h2>Get a free offer in {city}</h2>
-        <p className="gg-collect-lead">
-          Tell us what you have in a few taps and add photos if you like. We&rsquo;ll reply with an offer
-          or a few questions, then plan the trip. Rather list each card?{" "}
-          <Link to={sellFormPath("local")}>Use the full form</Link>.
-        </p>
-        <div className="gg-referral-card">
-          <QuickPhotoQuote defaultHandoff="local" />
-        </div>
       </section>
 
       <section className="gg-collect-section">

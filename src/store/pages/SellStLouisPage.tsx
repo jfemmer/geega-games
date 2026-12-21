@@ -147,6 +147,17 @@ export default function SellStLouisPage() {
         <ShopRatingLine />
       </section>
 
+      <section className="gg-collect-section" id="quick-quote">
+        <h2>Get your free offer</h2>
+        <p className="gg-collect-lead">
+          Two quick steps — photos help but aren&rsquo;t required. We&rsquo;ll reply with an offer or a few
+          questions, then we can meet up to finish the sale, or you can ship if that&rsquo;s easier.
+        </p>
+        <div className="gg-referral-card">
+          <QuickPhotoQuote defaultHandoff="local" />
+        </div>
+      </section>
+
       <section className="gg-collect-section">
         <h2>Local to the whole STL area</h2>
         <div className="gg-collect-grid gg-collect-grid--2">
@@ -190,18 +201,6 @@ export default function SellStLouisPage() {
             arrive.
           </li>
         </ul>
-      </section>
-
-      <section className="gg-collect-section" id="quick-quote">
-        <h2>Get a free offer from a few photos</h2>
-        <p className="gg-collect-lead">
-          Tell us what you have in a few taps, add photos if you like, and we&rsquo;ll reply with an
-          offer or a few questions — then we can meet up to finish the sale, or you can ship if
-          that&rsquo;s easier.
-        </p>
-        <div className="gg-referral-card">
-          <QuickPhotoQuote defaultHandoff="local" />
-        </div>
       </section>
 
       <section className="gg-collect-section">
