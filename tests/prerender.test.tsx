@@ -172,14 +172,18 @@ describe("build-time prerender", () => {
     }
   });
 
-  it("puts the steps before the photo form on the Magic sell page, and the partner cross-sell after it", () => {
+  it("leads the Magic sell page with the photo form, then the steps, and the partner cross-sell after it", () => {
+    // Form tracking (Dec 2026): the bulk page, form first, got every visitor started; this page,
+    // with the form three phone screens down, got few. The form now follows the headline here too.
     const { html } = renderPage("/sell-my-collection");
+    const hero = html.indexOf("<h1>");
     const steps = html.indexOf("<h2>How it works</h2>");
     const form = html.indexOf('id="quick-quote"');
     const partner = html.indexOf("Selling Pokémon, One Piece or video games too?");
-    expect(steps).toBeGreaterThan(0);
-    expect(steps).toBeLessThan(form);
-    expect(form).toBeLessThan(partner);
+    expect(hero).toBeGreaterThan(0);
+    expect(hero).toBeLessThan(form);
+    expect(form).toBeLessThan(steps);
+    expect(steps).toBeLessThan(partner);
     expect(html).toContain("Get my free offer");
     expect(html).toContain('href="#reviews"');
   });
@@ -211,8 +215,13 @@ describe("build-time prerender", () => {
     expect(text).toContain("of TCG low, in store credit");
     expect(text).toContain("singles worth $15 or more");
     expect(text).toContain("An offer within 24 hours");
-    // The pricing box sits before the form it explains.
-    expect(html.indexOf('id="how-we-price"')).toBeLessThan(html.indexOf('id="quick-quote"'));
+    // The form says what we pay in one line (the owner's confirmed rates) and links to the pricing box below it.
+    const formSection = html.slice(html.indexOf('id="quick-quote"'), html.indexOf("<h2>How it works</h2>"));
+    expect(formSection.replace(/<[^>]+>/g, "")).toContain(
+      "On singles you ship to us, we pay up to 70% of TCG low by PayPal, or 80% in store credit on singles worth $15+",
+    );
+    expect(formSection).toContain('href="#how-we-price"');
+    expect(html.indexOf('id="quick-quote"')).toBeLessThan(html.indexOf('id="how-we-price"'));
   });
 
   it("no longer promises \"20% more\" in store credit on any page", () => {

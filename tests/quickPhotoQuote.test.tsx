@@ -55,7 +55,7 @@ describe("QuickPhotoQuote", () => {
     expect(screen.getByRole("radio", { name: "Not sure yet" })).toBeChecked();
 
     await user.click(screen.getByRole("button", { name: /next: where to send your offer/i }));
-    expect(screen.getByRole("alert")).toHaveTextContent(/what kind of cards you have, or add a short note/i);
+    expect(screen.getByRole("alert")).toHaveTextContent("Pick what kind of cards you have — “A mix / not sure” is fine.");
     expect(screen.getByText("Step 1 of 2")).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -86,6 +86,74 @@ describe("QuickPhotoQuote", () => {
     await user.click(screen.getByRole("checkbox", { name: "Commander or other decks" }));
     await user.click(screen.getByRole("button", { name: /next: where to send your offer/i }));
     expect(screen.getByText("Binders or a collection, 1,000–5,000 cards, plus your note")).toBeInTheDocument();
+  });
+
+  it("asks two questions on step 1, then Next — everything else is folded away", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<QuickPhotoQuote />);
+    const more = container.querySelector("details.gg-qq__more")!;
+    expect(more).not.toHaveAttribute("open");
+    // Meet up or ship, and the note, live in the optional section now.
+    expect(more).toContainElement(screen.getByRole("group", { name: "Meet up or ship?" }));
+    expect(more).toContainElement(screen.getByLabelText(/anything we should know/i));
+    const size = screen.getByRole("group", { name: "About how many cards?" });
+    expect(more).not.toContainElement(size);
+    // Next follows straight on from the size question: nothing to answer in between.
+    const next = screen.getByRole("button", { name: /next: where to send your offer/i });
+    const between = [...container.querySelectorAll("fieldset, input, textarea, select")].filter(
+      (el) => !more.contains(el) && !size.contains(el) && size.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING && el.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(between).toEqual([]);
+    // Picking something says how little is left.
+    expect(screen.getByText("Free, with no obligation to sell. No account needed.")).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "500–1,000 cards" }));
+    expect(screen.getByText(/That’s all we need to start\. The last step takes about a minute — photos are optional\./)).toBeInTheDocument();
+  });
+
+  it("asks for name and email first on step 2, with photos clearly optional after", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<QuickPhotoQuote />);
+    await user.click(screen.getByRole("checkbox", { name: "Binders or a collection" }));
+    await user.click(screen.getByRole("button", { name: /next: where to send your offer/i }));
+    const email = screen.getByRole("textbox", { name: "Email" });
+    const photos = screen.getByText("Photos of your cards (optional, for a faster offer)");
+    expect(email.compareDocumentPosition(photos) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText(/No photos handy\? Send it anyway — we’ll ask if we need a closer look\./)).toBeInTheDocument();
+    // How to reach them only matters once there's a phone.
+    expect(screen.queryByRole("group", { name: "Best way to reach you" })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText(/^phone \(optional/i), "314-555-0100");
+    expect(screen.getByRole("group", { name: "Best way to reach you" })).toBeInTheDocument();
+    // A meetup is possible ("not sure yet"), so the ZIP is offered.
+    expect(container.querySelector("#qq-zip")).not.toBeNull();
+  });
+
+  it("replies the way they chose once they give a phone, and by email if they take it back", async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true, referenceNumber: "GG-S-100050" }) }));
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    render(<QuickPhotoQuote />);
+    await user.click(screen.getByRole("checkbox", { name: "Bulk rares" }));
+    await user.click(screen.getByRole("button", { name: /next: where to send your offer/i }));
+    await fillContact(user);
+    await user.type(screen.getByLabelText(/^phone \(optional/i), "314-555-0100");
+    await user.click(screen.getByRole("radio", { name: "Text" }));
+    await user.clear(screen.getByLabelText(/^phone \(optional/i));
+    await user.click(screen.getByRole("checkbox", { name: /i confirm that i own/i }));
+    await user.click(screen.getByRole("button", { name: "Get my free offer" }));
+    expect(await screen.findByText("GG-S-100050")).toBeInTheDocument();
+    expect(screen.getByText(/we reply by email with an offer/i)).toBeInTheDocument();
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, { body: string }];
+    expect(JSON.parse(init.body).contact).toMatchObject({ phone: "", preferredContactMethod: "email" });
+  });
+
+  it("skips the meetup ZIP for someone shipping", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<QuickPhotoQuote />);
+    await user.click(screen.getByRole("checkbox", { name: "Bulk rares" }));
+    await user.click(screen.getByRole("radio", { name: "Ship my cards" }));
+    await user.click(screen.getByRole("button", { name: /next: where to send your offer/i }));
+    expect(screen.getByText("Bulk rares, Ship my cards")).toBeInTheDocument();
+    expect(container.querySelector("#qq-zip")).toBeNull();
   });
 
   it("takes a note on its own as the answer to step 1", async () => {
@@ -230,7 +298,7 @@ describe("QuickPhotoQuote", () => {
     await user.click(screen.getByRole("checkbox", { name: "Bulk rares" }));
     await user.click(screen.getByRole("radio", { name: "10,000+ cards" }));
     await user.type(screen.getByLabelText(/roughly how many/i), "40,000");
-    await user.click(screen.getByText("Add more detail (optional)"));
+    await user.click(screen.getByText("Add a note or more detail (optional)"));
     await user.click(screen.getByRole("checkbox", { name: "1990s" }));
     await user.click(screen.getByRole("radio", { name: "Unsorted" }));
     await user.type(screen.getByLabelText(/have a price in mind/i), "$250");

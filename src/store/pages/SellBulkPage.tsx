@@ -35,9 +35,10 @@ import {
 // for collections and singles, and /guides/how-to-sell-bulk-magic-cards for
 // people still working out how; the three link to each other.
 //
-// The form comes straight after the headline. On /sell-my-collection it sits
-// below the steps and rates; form tracking (admin → Overview → Seller forms)
-// shows which order gets more people through.
+// The form comes straight after the headline. Form tracking (admin → Overview
+// → Seller forms) showed this order getting more people through than the
+// form further down (Dec 2026: every visitor here started it), so
+// /sell-my-collection and the city pages now lead with it too.
 //
 // Owner's content rule: no bulk rate, minimum or who-pays-postage promise until
 // the owner sets it. The singles rates in buyTerms.ts are NOT bulk rates: never
