@@ -64,7 +64,7 @@ const terms: AgreementTerms = {
   insurance: { service: "USPS Ground Advantage", includedCoverageCents: 10000, effectiveFrom: null },
   minCardValueCents: 500,
   initialTermDays: 90,
-  inspectionDays: 3,
+  inspectionDays: 5,
   payoutMethods: ["paypal", "venmo", "zelle", "check"],
   supportEmail: "support@geega-games.com",
 };
@@ -82,7 +82,11 @@ describe("rendering version 1", () => {
     expect(md).toContain("| $150.01 or more | 10% of the Net Sale Amount |");
     expect(md).toContain("minimum accepted value of $5.00 per card");
     expect(md).toContain("PayPal, Venmo, Zelle, or check");
-    expect(md).toContain("buyer inspection period of 3 calendar days");
+    expect(md).toContain("buyer inspection period of 5 calendar days");
+    // The worked example matches the 5-day period and the next-Business-Day payment.
+    expect(md).toContain("with a five-day period, a card delivered on a Monday has an inspection period of Tuesday through Saturday");
+    expect(md).toContain("payment would be initiated on the following Monday, the next Business Day.");
+    expect(md).not.toMatch(/three-day|on Friday\./);
     expect(md).toContain("The initial consignment term is 90 calendar days");
   });
 

@@ -157,7 +157,7 @@ export function parseEstimatorConfig(raw: unknown): EstimatorConfig | null {
     insuranceService: typeof insuranceRaw.service === "string" ? insuranceRaw.service : "USPS Ground Advantage",
     insuranceSourceUrl: typeof insuranceRaw.sourceUrl === "string" ? insuranceRaw.sourceUrl : null,
     estimatorInsuranceDefault: settings.estimatorInsuranceDefault === true,
-    inspectionDays: int(settings.inspectionDays) ?? 3,
+    inspectionDays: int(settings.inspectionDays) ?? 5,
     initialTermDays: int(settings.initialTermDays) ?? 90,
   };
 }

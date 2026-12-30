@@ -23,8 +23,9 @@ const MIGRATIONS = [
   "../supabase/migrations/20261028120000_consignment_foundation.sql",
   "../supabase/migrations/20261028150000_consignment_agreements.sql",
   "../supabase/migrations/20261230120000_consignment_shipping_risk.sql",
+  "../supabase/migrations/20261230130000_consignment_inspection_five_days.sql",
 ].map((path) => readFileSync(new URL(path, import.meta.url), "utf8"));
-const SHIPPING_RISK = MIGRATIONS[MIGRATIONS.length - 1];
+const SHIPPING_RISK = MIGRATIONS[MIGRATIONS.length - 2];
 const V1_DOC = readFileSync(new URL("../docs/consignment-agreement-v1.md", import.meta.url), "utf8");
 
 // oxlint-disable-next-line typescript/no-explicit-any
@@ -353,6 +354,12 @@ describe("shipping insurance", () => {
     }
     // The history stays append-only.
     expect((await errorOf(`update public.consignment_insurance_elections set additional_insurance = true where consignment_id = $1`, [declineId]))?.code).toBe("GC029");
+  });
+
+  it("gives new agreements a 5-day buyer inspection period", async () => {
+    expect((await one(`select inspection_days as d from public.consignment_settings`)).d).toBe(5);
+    expect((await one(`select public.consignment_estimator_settings() -> 'settings' ->> 'inspectionDays' as d`)).d).toBe("5");
+    expect((await one(`select column_default as d from information_schema.columns where table_name = 'consignment_settings' and column_name = 'inspection_days'`)).d).toBe("5");
   });
 
   it("starts the estimator with insurance on", async () => {

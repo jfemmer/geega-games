@@ -401,9 +401,9 @@ If the card is damaged but returned to us, we will give you the choice to relist
 
 ## 6. Buyer inspection, payouts, refunds, and chargebacks
 
-**6.1 Buyer inspection period.** Each sold card has a buyer inspection period of {{inspection_days}} calendar days. It starts the calendar day after Delivery and ends at 11:59 p.m. Central Time on the last of those days. For example, with a three-day period, a card delivered on a Monday has an inspection period of Tuesday, Wednesday and Thursday, ending Thursday at 11:59 p.m. Central Time.
+**6.1 Buyer inspection period.** Each sold card has a buyer inspection period of {{inspection_days}} calendar days. It starts the calendar day after Delivery and ends at 11:59 p.m. Central Time on the last of those days. For example, with a five-day period, a card delivered on a Monday has an inspection period of Tuesday through Saturday, ending Saturday at 11:59 p.m. Central Time.
 
-**6.2 When you are paid.** Your Consignor Proceeds for a card become due when all of these are true: the inspection period has ended; the buyer's payment has settled to Geega Games (for TCGplayer and eBay, when the marketplace has released the funds to us); and no unresolved buyer complaint, return request, or dispute is pending for that card. We will initiate payment by the next Business Day after proceeds become due. In the example above, payment would be initiated on Friday.
+**6.2 When you are paid.** Your Consignor Proceeds for a card become due when all of these are true: the inspection period has ended; the buyer's payment has settled to Geega Games (for TCGplayer and eBay, when the marketplace has released the funds to us); and no unresolved buyer complaint, return request, or dispute is pending for that card. We will initiate payment by the next Business Day after proceeds become due. In the example above, payment would be initiated on the following Monday, the next Business Day.
 
 **6.3 How you are paid.** We pay by the method you choose in your account from the methods we offer: {{payout_methods}}. We may combine several cards' proceeds into one payment. Each payment comes with a statement listing every card, its Final Selling Price, each Transaction Expense, the Commission, and the proceeds. A payment is complete only when the payment provider confirms it was sent. You are responsible for giving us accurate payment details. If a payment fails or is returned, we will contact you and resend it once corrected.
 
@@ -471,7 +471,7 @@ Declined cards from Section 2.5 are returned the same way.
 4. you must keep your email address current in your account.
 
 **9.5 What we record when you sign.** When you sign, we record and keep with this Agreement: the full text and version number shown to you; your typed full legal name as your signature; each acknowledgment and election you made; the date and time; your account identity and the email address used; and technical information about the signing session, including IP address and browser details. We generate a PDF of the signed Agreement containing this information and a cryptographic fingerprint (SHA-256 hash) of its contents, so later alteration can be detected. A copy is emailed to you and stays available in your account.$agreement$,
-       change_summary = 'First version, drafted for attorney review. Revised: shipping risk is the consignor''s, and insurance is strongly recommended (Sections 2.4, 5 and 7.4).'
+       change_summary = 'First version, drafted for attorney review. Revised: shipping risk is the consignor''s, and insurance is strongly recommended (Sections 2.4, 5 and 7.4); the inspection example uses 5 days (Section 6).'
  where version_number = 1
    and status = 'draft'
    and encode(sha256(convert_to(replace(body_md, E'\r\n', E'\n'), 'UTF8')), 'hex') = '311ec6794270c8c3e8999cae699f29c5598e58f34ac34a984724d68687b34f89';
