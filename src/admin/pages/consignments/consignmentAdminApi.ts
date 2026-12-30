@@ -248,7 +248,14 @@ export interface LotRecord {
   quantity_rejected: number;
   market_price_cents: number | null;
   list_price_cents: number | null;
+  /** Per copy, set at inspection; shown to the consignor. */
+  estimated_value_cents?: number | null;
   min_price_cents: number | null;
+  /** When the consignor set their minimum. Until then the card can't be listed or sold. */
+  min_price_set_at?: string | null;
+  min_price_set_by?: string | null;
+  /** When we last emailed the consignor asking for minimums. */
+  min_price_requested_at?: string | null;
   rejection_reason: string | null;
   internal_notes: string | null;
   status: LotStatus;
@@ -261,7 +268,19 @@ export interface LotRecord {
 export interface LotEvent {
   id: string;
   lot_id: string;
-  event: "received" | "inspection_started" | "accepted" | "rejected" | "reopened";
+  event:
+    | "received"
+    | "inspection_started"
+    | "accepted"
+    | "rejected"
+    | "reopened"
+    | "listed"
+    | "unlisted"
+    | "price_changed"
+    | "sold"
+    | "sale_cancelled"
+    | "minimum_requested"
+    | "minimum_set";
   from_status: string | null;
   to_status: string;
   details: Record<string, unknown>;
@@ -291,8 +310,8 @@ export type InspectStep =
       quantityAccepted: number;
       condition: CardCondition;
       finish: CardFinish;
-      listPriceCents: number;
-      minPriceCents: number | null;
+      /** Per copy: what we expect it to sell for. The consignor sees it, and it's the starting list price. */
+      estimatedValueCents: number;
       reason?: string;
       allowBelowMinimum?: boolean;
     };
@@ -346,7 +365,9 @@ export const consignmentAdminApi = {
   previewReceive: (lines: ReceiveLineInput[]) => post<ReceivePreview>({ action: "previewReceive", lines }),
   receiveCards: (consignmentId: string, lines: ReceiveLineInput[], shipment: ReceiveShipment) =>
     post<{ batchId: string; lines: number }>({ action: "receiveCards", consignmentId, lines, ...shipment }),
-  inspectLot: (lotId: string, step: InspectStep) => post<{ status: LotStatus }>({ action: "inspectLot", lotId, ...step }),
+  inspectLot: (lotId: string, step: InspectStep) =>
+    post<{ status: LotStatus; minimumsRequested?: number }>({ action: "inspectLot", lotId, ...step }),
+  requestMinimums: (consignmentId: string) => post<{ asked: number; emailed: boolean }>({ action: "requestMinimums", consignmentId }),
   listLot: (lotId: string, quantity: number, priceCents: number | null) => post<{ inventoryId: string }>({ action: "listLot", lotId, quantity, priceCents }),
   unlistLot: (lotId: string, quantity: number) => post<{ status: LotStatus }>({ action: "unlistLot", lotId, quantity }),
   setLotPrice: (lotId: string, priceCents: number) => post<{ ok: true }>({ action: "setLotPrice", lotId, priceCents }),

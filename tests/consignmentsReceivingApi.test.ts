@@ -6,15 +6,27 @@ import { createFakeState, createFakeSupabase, fakeResponse, type FakeState } fro
 // card's name, set, rarity and image come from that printing, never from the
 // browser; a batch with any problem line is refused whole; inspection steps
 // go to consignment_inspect_lot with the database's refusals passed on.
-// (The database side is tested in tests/consignmentReceivingDb.test.ts.)
+// Staff enter an estimated value, never a minimum: once every received card
+// is decided the consignor is emailed to set minimums, and staff can send a
+// reminder. (The database side is tested in tests/consignmentReceivingDb.test.ts
+// and tests/consignmentMinimumsDb.test.ts.)
 
 beforeAll(() => {
   process.env.SUPABASE_URL = "https://x.invalid";
   process.env.SUPABASE_SECRET_KEY = "svc";
+  process.env.PUBLIC_SITE_URL = "https://geega-games.com";
 });
 
 let state: FakeState = createFakeState();
 vi.mock("../api/_lib/supabaseAdmin.js", () => ({ getSupabaseAdmin: () => createFakeSupabase(state) }));
+type Sent = { emailType: string; to: string; subject: string; text: string; idempotencyKey: string };
+const sent: Sent[] = [];
+vi.mock("../api/_lib/emailService.js", () => ({
+  sendTrackedEmail: vi.fn(async (args: Sent) => {
+    sent.push(args);
+    return { status: "sent", resendEmailId: "re_1", deduped: false };
+  }),
+}));
 
 const { default: handler } = await import("../api/admin/consignments.ts");
 
@@ -60,6 +72,7 @@ beforeEach(() => {
   ];
   received = null;
   inspected = null;
+  sent.length = 0;
   state.rpc.consignment_receive = (args) => {
     received = args;
     return { data: "batch-1", error: null };
@@ -97,7 +110,7 @@ describe("previewReceive", () => {
         { name: "Sol Ring", quantity: 1 },
         { setCode: "CMR", collectorNumber: "999", quantity: 1 },
         { setCode: "C21", collectorNumber: "263", finish: "foil", quantity: 1 },
-        { setCode: "CMR", collectorNumber: "297", quantity: 1, listPriceCents: 300, minPriceCents: 500 },
+        { setCode: "CMR", collectorNumber: "297", quantity: 1, listPriceCents: 0, minPriceCents: 500 },
         { setCode: "CMR", collectorNumber: "472", name: "Arcane Signet", quantity: 0 },
       ],
     });
@@ -106,7 +119,9 @@ describe("previewReceive", () => {
     expect(problems[0]).toMatch(/has 2 printings/);
     expect(problems[1]).toMatch(/No printing CMR #999/);
     expect(problems[2]).toMatch(/doesn't come in foil/);
-    expect(problems[3]).toMatch(/minimum price is above the list price/);
+    expect(problems[3]).toMatch(/list price must be above \$0/);
+    // A minimum isn't taken at receiving (the consignor sets it), so it's never a problem.
+    expect(problems[3]).not.toMatch(/minimum/);
     expect(problems[4]).toMatch(/is Sol Ring, not Arcane Signet/);
     expect(problems[4]).toMatch(/Quantity must be/);
   });
@@ -152,7 +167,7 @@ describe("receiveCards", () => {
       quantity: 2,
       marketPriceCents: 125,
       listPriceCents: 150,
-      minPriceCents: 100,
+      minPriceCents: null, // the consignor sets it after inspection
       notes: null,
     });
     expect(state.tables.admin_audit_log).toHaveLength(1);
@@ -181,7 +196,7 @@ describe("receiveCards", () => {
 });
 
 describe("inspectLot", () => {
-  it("accepts with the graded condition, prices and count", async () => {
+  it("accepts with the graded condition, estimated value and count, never a staff minimum", async () => {
     const res = await post({
       action: "inspectLot",
       lotId: LOT,
@@ -189,7 +204,7 @@ describe("inspectLot", () => {
       quantityAccepted: 2,
       condition: "MP",
       finish: "foil",
-      listPriceCents: 400,
+      estimatedValueCents: 400,
       minPriceCents: 300,
       reason: "One copy was a proxy",
     });
@@ -202,12 +217,79 @@ describe("inspectLot", () => {
       p_condition: "MP",
       p_finish: "foil",
       p_list_price_cents: 400,
-      p_min_price_cents: 300,
+      p_min_price_cents: null,
       p_reason: "One copy was a proxy",
       p_allow_below_minimum: false,
       p_actor: "helper@example.com",
     });
     expect(state.tables.admin_audit_log).toHaveLength(1);
+  });
+
+  it("emails the consignor for minimums once every received card is decided", async () => {
+    state.tables.consignment_lots = [{ id: LOT, consignment_id: CONSIGNMENT }];
+    let asked: Record<string, unknown> | null = null;
+    state.rpc.consignment_request_minimums = (args) => {
+      asked = args;
+      return {
+        data: {
+          ready: true,
+          consignmentId: CONSIGNMENT,
+          consignmentNumber: 1001,
+          consignorName: "Pat Consignor",
+          email: "pat@x.com",
+          requestedAt: "2026-12-30T23:00:00.000000Z",
+          cards: [
+            { lotId: LOT, cardName: "Sol Ring", setCode: "cmr", setName: "Commander Legends", collectorNumber: "472", finish: "nonfoil", condition: "LP", quantity: 2, estimatedValueCents: 225 },
+          ],
+        },
+        error: null,
+      };
+    };
+    const res = await post({ action: "inspectLot", lotId: LOT, step: "accept", quantityAccepted: 2, condition: "LP", estimatedValueCents: 225 });
+    expect(res.body).toEqual({ status: "accepted", minimumsRequested: 1 });
+    expect(asked).toEqual({ p_consignment_id: CONSIGNMENT, p_actor: "helper@example.com", p_remind: false });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ emailType: "consignment_minimums_request", to: "pat@x.com", subject: "Your cards are graded: set your minimum prices — GG-C-1001" });
+    expect(sent[0].text).toContain("Sol Ring (Commander Legends #472 · Non-foil) · 2 cards · Lightly Played · estimated $2.25 each");
+    expect(sent[0].text).toContain("Fees aren't included in your minimum.");
+    expect(sent[0].text).toContain("/account/consignments");
+  });
+
+  it("doesn't email while cards are still being inspected, and the decision stands if asking fails", async () => {
+    state.tables.consignment_lots = [{ id: LOT, consignment_id: CONSIGNMENT }];
+    state.rpc.consignment_request_minimums = () => ({ data: { ready: false }, error: null });
+    expect((await post({ action: "inspectLot", lotId: LOT, step: "reject", reason: "Counterfeit" })).body).toEqual({ status: "under_inspection", minimumsRequested: 0 });
+    state.rpc.consignment_request_minimums = () => ({ data: null, error: { code: "XX000", message: "boom" } });
+    expect((await post({ action: "inspectLot", lotId: LOT, step: "accept", quantityAccepted: 1, condition: "NM", estimatedValueCents: 100 })).statusCode).toBe(200);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("sends staff's reminder for every waiting card, or says there's nothing to ask", async () => {
+    let asked: Record<string, unknown> | null = null;
+    state.rpc.consignment_request_minimums = (args) => {
+      asked = args;
+      return {
+        data: {
+          ready: true, consignmentId: CONSIGNMENT, consignmentNumber: 1001, consignorName: "Pat Consignor", email: "pat@x.com",
+          requestedAt: "2026-12-31T23:00:00.000000Z",
+          cards: [{ lotId: LOT, cardName: "Sol Ring", setCode: "cmr", setName: null, collectorNumber: "472", finish: "foil", condition: "NM", quantity: 1, estimatedValueCents: null }],
+        },
+        error: null,
+      };
+    };
+    const res = await post({ action: "requestMinimums", consignmentId: CONSIGNMENT });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ asked: 1, emailed: true });
+    expect(asked).toMatchObject({ p_remind: true });
+    expect(sent[0]).toMatchObject({ emailType: "consignment_minimums_reminder", subject: "Reminder: set your minimum prices for GG-C-1001 — Geega Games" });
+    expect(sent[0].text).toContain("Sol Ring (CMR #472 · Foil) · 1 card · Near Mint · estimated value not available");
+    expect(state.tables.admin_audit_log.at(-1)).toMatchObject({ action: "consignment.minimums.remind" });
+
+    state.rpc.consignment_request_minimums = () => ({ data: { ready: false }, error: null });
+    const none = await post({ action: "requestMinimums", consignmentId: CONSIGNMENT });
+    expect(none.statusCode).toBe(409);
+    expect(none.body.message).toMatch(/No cards are waiting/);
+    expect((await post({ action: "requestMinimums", consignmentId: "nope" })).statusCode).toBe(400);
   });
 
   it("refuses an unknown step or bad numbers before reaching the database", async () => {

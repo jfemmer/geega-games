@@ -123,6 +123,19 @@ describe("rendering version 1", () => {
     expect(md).toContain("This is the only exception to Section 5.1.");
   });
 
+  it("has the consignor set each card's minimum after inspection, fees not included", () => {
+    const md = renderAgreement(V1, ctx);
+    expect(md).toContain("its condition as we graded it, its quantity, our estimated value, its listed price and the minimum price you set.");
+    expect(md).toContain("We will post each accepted card to your Consignment Inventory Record with its condition and our estimated value");
+    expect(md).toContain("**2.8 Your minimum price.** After we post a card's condition and our estimated value, you set its minimum price in your account");
+    expect(md).toContain("**Your minimum doesn't include fees.**");
+    expect(md).toContain("your Consignor Proceeds from a sale at your minimum will be less than the minimum");
+    expect(md).toContain("We won't list or sell a card until you set its minimum");
+    expect(md).toContain("if your new minimum is above the card's listed price, we raise the listing to match");
+    expect(md).toContain("We will not sell a card below the minimum price you set under Section 2.8");
+    expect(md).toContain("starting on the date we first list your accepted cards for sale");
+  });
+
   it("keeps every cross-reference pointing at a clause that exists", () => {
     const md = renderAgreement(V1, ctx);
     const clauses = new Set([...md.matchAll(/^\*\*(\d+\.\d+) /gm)].map((m) => m[1]));

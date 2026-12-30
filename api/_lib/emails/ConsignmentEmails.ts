@@ -2,9 +2,10 @@ import * as React from "react";
 import { Button, Heading, Section, Text } from "@react-email/components";
 import { BaseLayout, brand } from "./BaseLayout.js";
 
-// Consignment agreement emails: the invitation to review and sign, the
-// signed copy (with the PDF attached), and the record of switching the
-// shipping insurance election in the account.
+// Consignment emails: the invitation to review and sign, the signed copy
+// (with the PDF attached), the record of switching the shipping insurance
+// election in the account, and the request (or reminder) to set minimum
+// prices once cards are graded.
 
 const h = (type: unknown, props?: Record<string, unknown> | null, ...children: React.ReactNode[]): React.ReactElement =>
   React.createElement(type as React.ElementType, props as Record<string, unknown>, ...children);
@@ -169,6 +170,94 @@ export function consignmentInsuranceChangedText(d: ConsignmentInsuranceChangedDa
     `Questions? ${d.supportEmail}`,
   ].join("\n");
 }
+
+export interface MinimumRequestCard {
+  cardName: string;
+  /** "Commander Legends #472 · Non-foil" */
+  printing: string;
+  quantity: number;
+  /** "Near Mint" */
+  condition: string;
+  /** "$2.25", or null when there's no estimate. */
+  estimatedValue: string | null;
+}
+
+export type ConsignmentMinimumsRequestData = Common & {
+  cards: MinimumRequestCard[];
+  accountUrl: string;
+  reminder: boolean;
+};
+
+function minimumsLines(d: ConsignmentMinimumsRequestData) {
+  const n = d.cards.length;
+  return {
+    heading: d.reminder ? "Reminder: set your minimum prices" : "Your cards are graded: set your minimum prices",
+    intro: d.reminder
+      ? `${n === 1 ? "One of your cards is" : `${n} of your cards are`} still waiting for a minimum price (${d.consignmentLabel}). We can't list ${n === 1 ? "it" : "them"} until you set ${n === 1 ? "it" : "them"}.`
+      : `We've inspected the cards you sent for ${d.consignmentLabel}. Here's how we graded ${n === 1 ? "the card we accepted" : `the ${n} cards we accepted`} and what we estimate ${n === 1 ? "it's" : "each is"} worth.`,
+    ask: "Next, set your minimum price for each card in your account: the lowest price you'll accept from a buyer, per card. We'll list each card once its minimum is set.",
+    fees: "Fees aren't included in your minimum. Marketplace fees, payment processing, postage, any insurance and our commission come out of the sale, so you'll receive less than your minimum. Your account shows about how much you'd receive at the price you enter.",
+    card: (c: MinimumRequestCard) =>
+      `${c.cardName} (${c.printing}) · ${c.quantity} ${c.quantity === 1 ? "card" : "cards"} · ${c.condition} · estimated ${c.estimatedValue ?? "value not available"}${c.estimatedValue ? " each" : ""}`,
+  };
+}
+
+export function ConsignmentMinimumsRequest(d: ConsignmentMinimumsRequestData) {
+  const t = minimumsLines(d);
+  return h(
+    BaseLayout,
+    { previewText: `${t.heading} (${d.consignmentLabel})`, siteUrl: d.siteUrl, logoUrl: d.logoUrl, supportEmail: d.supportEmail },
+    h(Heading, { key: "h1", style: h1 }, t.heading),
+    h(Text, { key: "g", style: p }, `Hi ${firstName(d.consignorName)},`),
+    h(Text, { key: "i", style: p }, t.intro),
+    h(
+      Section,
+      { key: "cards", style: { margin: "0 0 16px" } },
+      ...d.cards.map((c, i) =>
+        h(
+          Text,
+          { key: `c${i}`, style: cardLine },
+          h("strong", { key: "n" }, c.cardName),
+          ` · ${c.printing}`,
+          h("br", { key: "b" }),
+          `${c.quantity} ${c.quantity === 1 ? "card" : "cards"} · ${c.condition} · estimated ${c.estimatedValue ? `${c.estimatedValue} each` : "value not available"}`,
+        ),
+      ),
+    ),
+    h(Text, { key: "a", style: p }, t.ask),
+    h(Text, { key: "f", style: p }, t.fees),
+    h(Section, { key: "cta", style: { margin: "8px 0 16px" } }, h(Button, { href: d.accountUrl, style: button }, "Set my minimum prices")),
+  );
+}
+
+export function consignmentMinimumsRequestText(d: ConsignmentMinimumsRequestData): string {
+  const t = minimumsLines(d);
+  return [
+    t.heading,
+    "",
+    `Hi ${firstName(d.consignorName)},`,
+    t.intro,
+    "",
+    ...d.cards.map((c) => `- ${t.card(c)}`),
+    "",
+    t.ask,
+    t.fees,
+    "",
+    `Set your minimum prices: ${d.accountUrl}`,
+    "",
+    `Questions? ${d.supportEmail}`,
+  ].join("\n");
+}
+
+const cardLine: React.CSSProperties = {
+  color: brand.ink,
+  fontSize: "14px",
+  lineHeight: "21px",
+  margin: "0 0 8px",
+  padding: "8px 12px",
+  borderLeft: `3px solid ${brand.purple}`,
+  backgroundColor: "#faf7fd",
+};
 
 const h1: React.CSSProperties = { color: brand.purpleDeep, fontSize: "22px", fontWeight: 600, margin: "0 0 8px" };
 const p: React.CSSProperties = { color: brand.ink, fontSize: "15px", lineHeight: "24px", margin: "0 0 16px" };

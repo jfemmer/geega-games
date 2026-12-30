@@ -8312,6 +8312,39 @@ html {
 .gg-myconsign__actions { display: grid; gap: 0.4rem; }
 .gg-myconsign__pdf { display: grid; gap: 0.3rem; justify-items: start; }
 .gg-myconsign__hash { margin: 0; font-size: 0.75rem; color: #8a8195; word-break: break-all; }
+/* Minimum prices (Account > Consignments) */
+.gg-mins { display: grid; gap: 0.6rem; padding-top: 0.75rem; border-top: 1px solid #ece6f2; }
+.gg-mins h3 { margin: 0; font-size: 1.05rem; }
+.gg-mins__intro { margin: 0; line-height: 1.5; color: #3b3346; }
+.gg-mins__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; }
+.gg-mins__card { display: grid; grid-template-columns: 64px 1fr; gap: 0.75rem; align-items: start; padding: 0.75rem; border: 1px solid #e4dcec; border-radius: 12px; background: #fff; }
+.gg-mins__card.is-waiting { border-color: #e9c46a; background: #fffcf2; }
+.gg-mins__card img, .gg-mins__card .gg-myconsign__noimg { width: 64px; height: 89px; border-radius: 4px; object-fit: cover; }
+.gg-mins__body { display: grid; gap: 0.35rem; min-width: 0; }
+.gg-mins__body > strong { overflow-wrap: anywhere; }
+.gg-mins__body .gg-card-meta { margin: 0; }
+.gg-mins__facts { display: grid; gap: 0.2rem; margin: 0.15rem 0 0; font-size: 0.92rem; }
+.gg-mins__facts div { display: flex; flex-wrap: wrap; gap: 0 0.4rem; }
+.gg-mins__facts dt { font-weight: 600; color: #6d6575; }
+.gg-mins__facts dt::after { content: ":"; }
+.gg-mins__facts dd { margin: 0; }
+.gg-mins__entry { display: grid; gap: 0.35rem; margin-top: 0.2rem; }
+.gg-mins__label { font-weight: 600; font-size: 0.92rem; }
+.gg-mins__row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.gg-mins__money { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0 0.6rem; min-height: 44px; border: 1px solid #ddd5e4; border-radius: 10px; background: #fff; }
+.gg-mins__money:focus-within { border-color: #663399; box-shadow: 0 0 0 2px rgba(102, 51, 153, 0.15); }
+.gg-mins__money input { width: 7.5rem; border: 0; outline: none; background: transparent; font: inherit; font-size: 16px; padding: 0.5rem 0; }
+.gg-mins__money input[aria-invalid="true"] { color: var(--gg-danger); }
+.gg-mins__payout, .gg-mins__note, .gg-mins__set { margin: 0; font-size: 0.92rem; line-height: 1.45; }
+.gg-mins__payout { color: #1f6b43; }
+.gg-mins__note { color: #8a5a00; }
+.gg-mins__save { justify-self: start; }
+.gg-myconsign__cardstatus--needs-minimum { background: #fff4dc; color: #8a5a00; }
+@media (max-width: 560px) {
+  .gg-mins__card { grid-template-columns: 48px 1fr; padding: 0.65rem; }
+  .gg-mins__card img, .gg-mins__card .gg-myconsign__noimg { width: 48px; height: 67px; }
+  .gg-mins__save { justify-self: stretch; }
+}
 .gg-myconsign__ins { display: grid; gap: 0.6rem; padding-top: 0.75rem; border-top: 1px solid #ece6f2; }
 .gg-myconsign__ins h3 { margin: 0; font-size: 1.05rem; }
 .gg-myconsign__insok { margin: 0; color: #1f6b43; font-weight: 600; }

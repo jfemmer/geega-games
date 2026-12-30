@@ -383,7 +383,7 @@ export function ConsignmentDetailPanel({ id, onBack, onChanged }: { id: string; 
           </p>
         )}
         {lots.length > 0 && (
-          <ConsignmentLotsPanel batches={batches} lots={lots} events={lotEvents} onChanged={refresh} selling={selling} />
+          <ConsignmentLotsPanel consignmentId={c.id} batches={batches} lots={lots} events={lotEvents} onChanged={refresh} selling={selling} />
         )}
         {lots.some((l) => l.status === "accepted") && !selling.approved.website && (
           <p className="gg-cs-note">

@@ -14,15 +14,19 @@ import {
   type MyConsignment,
   type MyConsignmentPayout,
   type MyConsignmentSale,
+  type MinPriceUpdate,
 } from "../../lib/consignmentApi";
 import { PayoutEstimator } from "./PayoutEstimator";
 import { InsuranceOptions } from "./ShippingInsuranceChoice";
+import { MinimumPrices } from "./MinimumPrices";
 import { insuranceCostExample, type InsuranceCostExample } from "../../lib/consignmentInsurance";
 
 // Account > Consignments: each of the consignor's consignments with its
 // status, the channels and insurance choice in force (with a switch between
 // Option A and Option B: insurance is recommended, and declining needs its
-// own risk confirmation), the terms they signed,
+// own risk confirmation), the minimum price for each accepted card (set once
+// we've graded it and estimated its value; fees not included), the terms
+// they signed,
 // their signed agreement (PDF), and the payout estimator limited to the
 // channels they approved. Only their own consignments are ever loaded
 // (my_consignments()), including the cards we received and how each line's
@@ -127,12 +131,15 @@ function YourCards({ cards }: { cards: MyConsignedCard[] }) {
                   {decided && card.status !== "rejected"
                     ? `${card.quantityAccepted} of ${card.quantitySubmitted ?? card.quantityAccepted} accepted${card.condition ? `, graded ${card.condition}` : ""}`
                     : `${card.quantitySubmitted ?? "?"} received${card.declaredCondition ? `, described as ${card.declaredCondition}` : ""}`}
-                  {decided && card.listPriceCents != null ? ` · list ${formatCents(card.listPriceCents)}` : ""}
+                  {decided && card.estimatedValueCents != null ? ` · estimated ${formatCents(card.estimatedValueCents)} each` : ""}
+                  {card.status === "listed" && card.listPriceCents != null ? ` · listed at ${formatCents(card.listPriceCents)}` : ""}
                   {decided && card.minPriceCents != null ? ` · your minimum ${formatCents(card.minPriceCents)}` : ""}
                 </span>
                 {decided && card.rejectionReason && <span className="gg-myconsign__reason">{card.status === "rejected" ? "Why: " : "Note: "}{card.rejectionReason}</span>}
               </div>
-              <span className={`gg-myconsign__cardstatus gg-myconsign__cardstatus--${card.status}`}>{CARD_STATUS[card.status] ?? card.status}</span>
+              <span className={`gg-myconsign__cardstatus gg-myconsign__cardstatus--${card.needsMinimum ? "needs-minimum" : card.status}`}>
+                {card.needsMinimum ? "Set your minimum" : (CARD_STATUS[card.status] ?? card.status)}
+              </span>
             </li>
           );
         })}
@@ -378,6 +385,21 @@ function ConsignmentCard({ c }: { c: MyConsignment }) {
   const config = useEstimatorConfig();
   const [showEstimator, setShowEstimator] = useState(false);
   const [insurance, setInsurance] = useState<boolean | null>(c.elections.additionalInsurance);
+  const [cards, setCards] = useState<MyConsignedCard[]>(c.cards ?? []);
+  const applyMinimums = (updates: MinPriceUpdate[]) =>
+    setCards((prev) =>
+      prev.map((card) => {
+        const u = updates.find((x) => x.lotId === card.id);
+        if (!u) return card;
+        return {
+          ...card,
+          minPriceCents: u.minPriceCents,
+          minPriceSetAt: new Date().toISOString(),
+          needsMinimum: false,
+          listPriceCents: u.listPriceRaisedTo ?? card.listPriceCents,
+        };
+      }),
+    );
   const example = insuranceCostExample(config.status === "ready" ? config.config : null);
 
   return (
@@ -476,7 +498,18 @@ function ConsignmentCard({ c }: { c: MyConsignment }) {
         </div>
       ) : null}
 
-      {c.cards && c.cards.length > 0 && <YourCards cards={c.cards} />}
+      {signed && c.status !== "terminated" && c.status !== "closed" && (
+        <MinimumPrices
+          consignmentId={c.id}
+          cards={cards}
+          config={config.status === "ready" ? config.config : null}
+          approved={approved}
+          insured={insurance === true}
+          onSaved={applyMinimums}
+        />
+      )}
+
+      {cards.length > 0 && <YourCards cards={cards} />}
 
       {((c.sales?.length ?? 0) > 0 || (c.payouts?.length ?? 0) > 0) && <YourSales sales={c.sales ?? []} payouts={c.payouts ?? []} />}
 

@@ -37,6 +37,14 @@ vi.mock("../api/_lib/emailService.js", () => ({
   }),
 }));
 
+const pushes: { key: string; kind: string; title: string; body: string; url: string }[] = [];
+vi.mock("../api/_lib/staffPush.js", () => ({
+  notifyStaff: vi.fn(async (n: { key: string; kind: string; title: string; body: string; url: string }) => {
+    pushes.push(n);
+    return { status: "sent", delivered: 1, failed: 0, removed: 0 };
+  }),
+}));
+
 const { default: consignments } = await import("../api/consignments.ts");
 const { default: adminConsignments } = await import("../api/admin/consignments.ts");
 
@@ -293,6 +301,80 @@ describe("switching insurance from the account", () => {
     const res = await switchTo("eve-token", { additionalInsurance: true });
     expect(res.statusCode).toBe(404);
     expect(res.body.message).toBe("That consignment isn't there.");
+  });
+});
+
+describe("setting minimum prices from the account", () => {
+  const LOT1 = "d1d1d1d1-d1d1-4d1d-8d1d-d1d1d1d1d1d1";
+  const LOT2 = "d2d2d2d2-d2d2-4d2d-8d2d-d2d2d2d2d2d2";
+  const setMins = (token: string | null, body: Record<string, unknown>) => as(token, "POST", {}, { action: "minimums", consignmentId: C1, ...body });
+  let args: Record<string, unknown> | null;
+
+  beforeEach(() => {
+    args = null;
+    pushes.length = 0;
+    state.rpc.consignment_set_min_prices = (a) => {
+      args = a;
+      const prices = a.p_prices as { lotId: string; minPriceCents: number }[];
+      return {
+        data: {
+          consignmentId: C1,
+          consignmentNumber: 1001,
+          consignorName: "Pat Consignor",
+          updated: prices.map((p, i) => ({
+            lotId: p.lotId,
+            cardName: i === 0 ? "Sol Ring" : "Jace, the Mind Sculptor",
+            minPriceCents: p.minPriceCents,
+            previousMinPriceCents: null,
+            estimatedValueCents: 225,
+            listPriceRaisedTo: null,
+            listed: false,
+          })),
+          stillWaiting: 0,
+        },
+        error: null,
+      };
+    };
+  });
+
+  it("needs a signed-in account and sensible prices before reaching the database", async () => {
+    expect((await setMins(null, { prices: [{ lotId: LOT1, minPriceCents: 100 }] })).statusCode).toBe(401);
+    for (const prices of [[], [{ lotId: "nope", minPriceCents: 100 }], [{ lotId: LOT1, minPriceCents: 0 }], [{ lotId: LOT1, minPriceCents: 1.5 }], [{ lotId: LOT1, minPriceCents: "100" }], [{ lotId: LOT1, minPriceCents: 100 }, { lotId: LOT1, minPriceCents: 200 }]]) {
+      expect((await setMins("pat-token", { prices })).statusCode).toBe(400);
+    }
+    expect((await setMins("pat-token", { consignmentId: "x", prices: [{ lotId: LOT1, minPriceCents: 100 }] })).statusCode).toBe(400);
+    expect(args).toBeNull();
+  });
+
+  it("saves them with the session's own identity and tells staff the cards can be listed", async () => {
+    const res = await setMins("pat-token", { prices: [{ lotId: LOT1, minPriceCents: 175 }, { lotId: LOT2, minPriceCents: 18000 }], userId: EVE });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toMatchObject({ ok: true, stillWaiting: 0 });
+    expect((res.body.updated as unknown[]).length).toBe(2);
+    expect(args).toEqual({
+      p_consignment_id: C1,
+      p_user_id: PAT,
+      p_email: "pat@x.com",
+      p_prices: [
+        { lotId: LOT1, minPriceCents: 175 },
+        { lotId: LOT2, minPriceCents: 18000 },
+      ],
+    });
+    expect(pushes).toHaveLength(1);
+    expect(pushes[0]).toMatchObject({
+      kind: "consignment",
+      title: "Minimums set · GG-C-1001",
+      body: "Pat Consignor · Sol Ring $1.75, Jace, the Mind Sculptor $180.00 · ready to list",
+      url: `/admin_dashboard/consignments?id=${C1}`,
+    });
+  });
+
+  it("passes the database's refusal through", async () => {
+    state.rpc.consignment_set_min_prices = () => ({ data: null, error: { code: "GC031", message: "Sol Ring can't take a minimum price now." } });
+    const res = await setMins("pat-token", { prices: [{ lotId: LOT1, minPriceCents: 100 }] });
+    expect(res.statusCode).toBe(409);
+    expect(res.body.message).toBe("Sol Ring can't take a minimum price now.");
+    expect(pushes).toHaveLength(0);
   });
 });
 

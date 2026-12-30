@@ -1535,6 +1535,10 @@ export type Database = {
           internal_notes: string | null
           language: string
           list_price_cents: number | null
+          estimated_value_cents: number | null
+          min_price_set_at: string | null
+          min_price_set_by: string | null
+          min_price_requested_at: string | null
           min_price_cents: number | null
           oracle_id: string | null
           quantity_accepted: number
@@ -1569,6 +1573,10 @@ export type Database = {
           internal_notes?: string | null
           language?: string
           list_price_cents?: number | null
+          estimated_value_cents?: number | null
+          min_price_set_at?: string | null
+          min_price_set_by?: string | null
+          min_price_requested_at?: string | null
           min_price_cents?: number | null
           oracle_id?: string | null
           quantity_accepted?: number
@@ -1603,6 +1611,10 @@ export type Database = {
           internal_notes?: string | null
           language?: string
           list_price_cents?: number | null
+          estimated_value_cents?: number | null
+          min_price_set_at?: string | null
+          min_price_set_by?: string | null
+          min_price_requested_at?: string | null
           min_price_cents?: number | null
           oracle_id?: string | null
           quantity_accepted?: number
@@ -6680,6 +6692,19 @@ export type Database = {
           p_user_id: string
         }
         Returns: string
+      }
+      consignment_request_minimums: {
+        Args: { p_actor: string; p_consignment_id: string; p_remind: boolean }
+        Returns: Json
+      }
+      consignment_set_min_prices: {
+        Args: {
+          p_consignment_id: string
+          p_email: string
+          p_prices: Json
+          p_user_id: string
+        }
+        Returns: Json
       }
       consignment_set_insurance_election: {
         Args: {

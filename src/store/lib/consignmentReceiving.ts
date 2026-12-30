@@ -11,7 +11,8 @@
 //   condition                                NM, LP, MP, HP, DMG (the consignor's claim)
 //   quantity | qty | count                   copies
 //   list price | price                       your intended list price, in dollars
-//   min price | minimum price                the consignor's minimum, in dollars
+//   min price | minimum price                read but not used: the consignor sets their
+//                                            own minimum after inspection
 //   language | lang                          en by default
 //   notes                                    staff notes
 // Scryfall ID is also accepted (scryfall id) and wins over everything else.
@@ -214,6 +215,6 @@ export function parseReceiveCsv(text: string): CsvParseResult {
 }
 
 export const RECEIVE_CSV_TEMPLATE =
-  "Name,Set,Collector Number,Finish,Condition,Quantity,List Price,Min Price,Notes\n" +
-  "Sol Ring,CMR,472,nonfoil,NM,2,3.50,,\n" +
-  "Arcane Signet,CMR,297,foil,LP,1,4.00,3.00,Slight edge wear\n";
+  "Name,Set,Collector Number,Finish,Condition,Quantity,List Price,Notes\n" +
+  "Sol Ring,CMR,472,nonfoil,NM,2,3.50,\n" +
+  "Arcane Signet,CMR,297,foil,LP,1,4.00,Slight edge wear\n";

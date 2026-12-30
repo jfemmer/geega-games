@@ -12,7 +12,9 @@ import {
   sendInsuranceChangeEmail,
   signedPdfLink,
 } from "./_lib/consignments.js";
+import { notifyStaffOfMinimums, type MinimumsSet } from "./_lib/consignmentMinimums.js";
 import { ACKNOWLEDGMENTS, DECLINE_INSURANCE_ACK, consignmentLabel } from "../src/store/lib/consignmentAgreement.js";
+import { MAX_MINIMUM_CENTS } from "../src/store/lib/consignmentMinimums.js";
 import { CONSIGNMENT_CHANNELS } from "../src/store/lib/consignmentMath.js";
 
 // Consignors' side of consignment agreements. Every call needs a signed-in
@@ -26,6 +28,10 @@ import { CONSIGNMENT_CHANNELS } from "../src/store/lib/consignmentMath.js";
 //          consignmentId,             Option A (insure) and Option B (decline,
 //          additionalInsurance,       which needs acceptRisk: true), then
 //          acceptRisk }               email a confirmation of the change
+//   POST { action: "minimums",        set or change minimum prices (per card,
+//          consignmentId,             before fees) for graded cards, then
+//          prices: [{ lotId,          tell staff they can list them
+//          minPriceCents }] }
 //   GET  ?view=pdf&agreement=<id>     a five-minute link to the consignor's
 //                                     own signed PDF
 //
@@ -175,6 +181,45 @@ async function setInsurance(admin: Admin, req: VercelRequest) {
   return { ok: true, changed: result.changed, additionalInsurance: result.additionalInsurance, emailed };
 }
 
+async function setMinimums(admin: Admin, req: VercelRequest) {
+  const ip = getClientIp(req);
+  const limit = checkRateLimit("consignment-minimums", ip, 30, 10 * 60_000);
+  if (!limit.allowed) throw new HttpError(429, "Too many changes. Wait a few minutes, then try again.");
+  const customer = await requireConsignmentCustomer(req, admin);
+  const body = await readJsonBody(req, 128 * 1024);
+  const consignmentId = typeof body.consignmentId === "string" ? body.consignmentId : "";
+  if (!UUID_RE.test(consignmentId)) throw new HttpError(400, "Choose a consignment.");
+  const raw = Array.isArray(body.prices) ? body.prices : [];
+  if (raw.length === 0 || raw.length > 1000) throw new HttpError(400, "Enter at least one minimum price.");
+  const prices = raw.map((item) => {
+    const r = (item ?? {}) as Record<string, unknown>;
+    const lotId = typeof r.lotId === "string" ? r.lotId : "";
+    const cents = r.minPriceCents;
+    if (!UUID_RE.test(lotId)) throw new HttpError(400, "Choose a card.");
+    if (typeof cents !== "number" || !Number.isInteger(cents) || cents < 1 || cents > MAX_MINIMUM_CENTS) {
+      throw new HttpError(400, "Each minimum must be a dollar amount from $0.01 to $1,000,000.");
+    }
+    return { lotId, minPriceCents: cents };
+  });
+  if (new Set(prices.map((p) => p.lotId)).size !== prices.length) throw new HttpError(400, "Each card can have one minimum.");
+
+  const { data, error } = await admin.rpc("consignment_set_min_prices", {
+    p_consignment_id: consignmentId,
+    p_user_id: customer.userId,
+    p_email: customer.email,
+    p_prices: prices,
+  });
+  if (error || !data) throw consignmentDbError(error, "Could not save your minimum prices. Try again.");
+  const result = data as unknown as MinimumsSet;
+  // Staff hear about it so the cards get listed; the minimums stand either way.
+  try {
+    await notifyStaffOfMinimums(result);
+  } catch (e) {
+    console.error("[consignments] minimums staff notice failed", consignmentId, e);
+  }
+  return { ok: true, updated: result.updated, stillWaiting: result.stillWaiting };
+}
+
 async function pdfLink(admin: Admin, req: VercelRequest) {
   const customer = await requireConsignmentCustomer(req, admin);
   const agreementId = String(req.query.agreement ?? "");
@@ -210,6 +255,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
     if (body.action === "insurance") return sendJson(res, 200, await setInsurance(admin, req));
+    if (body.action === "minimums") return sendJson(res, 200, await setMinimums(admin, req));
     if (body.action !== undefined && body.action !== "sign") throw new HttpError(400, "Unknown action.");
     return sendJson(res, 200, await sign(admin, req));
   } catch (err) {

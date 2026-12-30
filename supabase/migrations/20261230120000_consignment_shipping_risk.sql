@@ -15,7 +15,8 @@
 --   4. starts the payout estimator with insurance on, unless staff have
 --      already saved the estimator settings themselves;
 --   5. replaces the text of agreement version 1 with the revised wording
---      (shipping risk, recommended insurance), only while it is still the
+--      (shipping risk, recommended insurance, the 5-day inspection example
+--      and the consignor's minimum prices), only while it is still the
 --      untouched seeded draft. A draft someone has edited is left alone.
 --
 -- Nothing is dropped, and no signed agreement or election changes.
@@ -291,7 +292,7 @@ This Consignment Agreement (the "Agreement") is between **[Geega Games legal ent
 In this Agreement:
 
 1. **"Consigned Cards"** means the trading cards you deliver to us under this Agreement that we accept in writing after inspection, as listed on your Consignment Inventory Record.
-2. **"Consignment Inventory Record"** means the itemized list, available in your Geega Games account, showing each accepted card, its condition as we graded it, its quantity, its listed price and any minimum price you approved.
+2. **"Consignment Inventory Record"** means the itemized list, available in your Geega Games account, showing each accepted card, its condition as we graded it, its quantity, our estimated value, its listed price and the minimum price you set.
 3. **"Sales Channel"** means a place where we may offer a Consigned Card for sale: the Geega Games website (geega-games.com), TCGplayer, or eBay.
 4. **"Final Selling Price"** means the price the buyer pays for one individual Consigned Card, after any discount, before sales tax, and not including any shipping charge paid by the buyer.
 5. **"Transaction Expenses"** means the actual costs described in Section 4.3 that are attributable to the sale of a Consigned Card.
@@ -319,11 +320,13 @@ If any of these is untrue, we may remove the affected card from sale and return 
 
 **2.4 Shipping cards to us: your choice, your risk.** You choose how to send your cards to us, and you pay for that shipping, including any insurance, unless we agree otherwise in writing. Whether to insure that package is your decision. Until our records show we received the package, the cards in it are entirely at your risk: if the package is lost, stolen, or damaged on the way, Geega Games owes you nothing for it, and those cards never become Consigned Cards. **We strongly recommend a tracked service insured for the full value of the cards, with each card in a sleeve and top-loader inside a rigid package.** Any insurance claim for that package is yours to file with the carrier. We will help where we can, for example by confirming that a package never arrived. If a package arrives damaged, we will photograph it and its contents before inspection and send you the photos. We will confirm receipt by email.
 
-**2.5 Inspection and acceptance.** After receipt, we inspect each card for identity, printing, finish (foil or nonfoil), authenticity and condition. Our condition grading uses the TCGplayer condition guidelines (Near Mint, Lightly Played, Moderately Played, Heavily Played, Damaged). Your descriptions, quantities and grades are not binding on us until we accept them. We may decline any card, including cards below our minimum accepted value of {{min_card_value}} per card, cards we believe are inauthentic, or cards we do not expect to sell. We will list accepted cards on your Consignment Inventory Record and return declined cards to you under Section 7.
+**2.5 Inspection and acceptance.** After receipt, we inspect each card for identity, printing, finish (foil or nonfoil), authenticity and condition. Our condition grading uses the TCGplayer condition guidelines (Near Mint, Lightly Played, Moderately Played, Heavily Played, Damaged). Your descriptions, quantities and grades are not binding on us until we accept them. We may decline any card, including cards below our minimum accepted value of {{min_card_value}} per card, cards we believe are inauthentic, or cards we do not expect to sell. We will post each accepted card to your Consignment Inventory Record with its condition and our estimated value, and return declined cards to you under Section 7.
 
 **2.6 Condition disagreements.** If you disagree with our grading, tell us within 7 days of the Consignment Inventory Record being posted. We will review the card and send photos. If we still disagree, you may have the card returned under Section 7 instead of listing it.
 
 **2.7 Care and custody.** While Consigned Cards are in our possession, we will store them securely and with reasonable care, kept separate in our records from cards we own. Section 8 describes our responsibility for loss or damage while cards are in our possession.
+
+**2.8 Your minimum price.** After we post a card's condition and our estimated value, you set its minimum price in your account: the lowest price, per card, that you'll accept from a buyer. **Your minimum doesn't include fees.** Marketplace fees, payment processing, postage, any insurance and our Commission are deducted from the sale under Section 4, so your Consignor Proceeds from a sale at your minimum will be less than the minimum. Your account shows an estimate of what you'd receive at the minimum you enter. We won't list or sell a card until you set its minimum, and we won't sell it below that minimum (Section 3.5). You may change the minimum for any card that hasn't sold, at any time, in your account; a change applies to sales made after you make it, and if your new minimum is above the card's listed price, we raise the listing to match. Our estimated value is an estimate, not a promise of any price; a minimum well above it may mean a card sells slowly or not at all, and we may suggest a different minimum or return the card under Section 7. If you haven't set a card's minimum within 30 days after we ask, we may return it to you under Section 7.4.
 
 ## 3. Sales channels and pricing
 
@@ -337,7 +340,7 @@ If any of these is untrue, we may remove the affected card from sale and return 
 
 **3.4 Fee changes.** Marketplaces change their fees. When a channel's fees change, we will apply the channel's actual fee on each sale, and we will update the disclosed estimate in your account. If a change increases that channel's fees by more than 1 percentage point or $0.25 per order, we will notify you at least 14 days before listing more of your cards there, and you may withdraw that channel under Section 3.3.
 
-**3.5 Pricing authorization.** You authorize Geega Games to set and adjust the listing price of each Consigned Card using current market data, including TCGplayer Market Price, recent sales and condition. We will not sell a card below any minimum price you approved on your Consignment Inventory Record, unless you approve a lower price in writing. Different channels may show different prices for the same card. We do not guarantee any card will sell, or sell at any price.
+**3.5 Pricing authorization.** You authorize Geega Games to set and adjust the listing price of each Consigned Card using current market data, including TCGplayer Market Price, recent sales and condition. We will not sell a card below the minimum price you set under Section 2.8, unless you approve a lower price in writing. Different channels may show different prices for the same card. We do not guarantee any card will sell, or sell at any price.
 
 **3.6 Listings on outside marketplaces.** Listings on TCGplayer and eBay are created and managed by Geega Games under its own seller accounts. A Consigned Card may be listed on more than one approved channel at once. When it sells on one, we remove it from the others promptly. If a card sells on two channels before removal, we will cancel one sale and the costs of that cancellation are ours, not yours.
 
@@ -421,7 +424,7 @@ If the card is damaged but returned to us, we will give you the choice to relist
 
 ## 7. Term, termination, and return of unsold cards
 
-**7.1 Initial term.** The initial consignment term is {{initial_term_days}} calendar days, starting on the date we first post accepted cards to your Consignment Inventory Record. Cards from later shipments under this Agreement share the same term. Your account shows the start and expiration dates.
+**7.1 Initial term.** The initial consignment term is {{initial_term_days}} calendar days, starting on the date we first list your accepted cards for sale. Cards from later shipments under this Agreement share the same term. Your account shows the start and expiration dates.
 
 **7.2 Month-to-month after the initial term.** When the initial term ends, this Agreement continues month to month on the same terms until either of us ends it.
 
@@ -471,7 +474,7 @@ Declined cards from Section 2.5 are returned the same way.
 4. you must keep your email address current in your account.
 
 **9.5 What we record when you sign.** When you sign, we record and keep with this Agreement: the full text and version number shown to you; your typed full legal name as your signature; each acknowledgment and election you made; the date and time; your account identity and the email address used; and technical information about the signing session, including IP address and browser details. We generate a PDF of the signed Agreement containing this information and a cryptographic fingerprint (SHA-256 hash) of its contents, so later alteration can be detected. A copy is emailed to you and stays available in your account.$agreement$,
-       change_summary = 'First version, drafted for attorney review. Revised: shipping risk is the consignor''s, and insurance is strongly recommended (Sections 2.4, 5 and 7.4); the inspection example uses 5 days (Section 6).'
+       change_summary = 'First version, drafted for attorney review. Revised: shipping risk is the consignor''s, and insurance is strongly recommended (Sections 2.4, 5 and 7.4); the inspection example uses 5 days (Section 6); the consignor sets each card''s minimum price after inspection (Sections 2.8 and 3.5).'
  where version_number = 1
    and status = 'draft'
    and encode(sha256(convert_to(replace(body_md, E'\r\n', E'\n'), 'UTF8')), 'hex') = '311ec6794270c8c3e8999cae699f29c5598e58f34ac34a984724d68687b34f89';

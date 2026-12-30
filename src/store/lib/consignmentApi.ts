@@ -143,6 +143,24 @@ export function setInsuranceElection(input: {
   return call({ method: "POST", body: { action: "insurance", ...input } });
 }
 
+export interface MinPriceUpdate {
+  lotId: string;
+  cardName: string;
+  minPriceCents: number;
+  previousMinPriceCents: number | null;
+  /** Set when the list price (and any listing) rose to meet the new minimum. */
+  listPriceRaisedTo: number | null;
+  listed: boolean;
+}
+
+/** Set or change minimum prices (per card, before fees) for cards of one consignment. */
+export function setMinPrices(input: {
+  consignmentId: string;
+  prices: { lotId: string; minPriceCents: number }[];
+}): Promise<{ ok: true; updated: MinPriceUpdate[]; stillWaiting: number }> {
+  return call({ method: "POST", body: { action: "minimums", ...input } });
+}
+
 /** Open the signed PDF (a short-lived link) in a new tab. */
 export async function signedAgreementUrl(agreementId: string): Promise<string> {
   const { url } = await call<{ url: string }>({ method: "GET", query: { view: "pdf", agreement: agreementId } });
@@ -236,7 +254,14 @@ export interface MyConsignedCard {
   condition: string | null;
   /** Only once accepted. */
   listPriceCents: number | null;
+  /** Per copy: what we estimated at inspection. Only once accepted. */
+  estimatedValueCents?: number | null;
+  /** Per copy: the consignor's minimum, before fees and commission. */
   minPriceCents: number | null;
+  /** When the consignor set (or last changed) the minimum. */
+  minPriceSetAt?: string | null;
+  /** Accepted and waiting for the consignor's minimum: it can't be listed until then. */
+  needsMinimum?: boolean;
   rejectionReason: string | null;
   receivedAt: string | null;
 }

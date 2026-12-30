@@ -17,7 +17,7 @@ import {
   staffPdfLink,
   voidAgreement,
 } from "../_lib/consignmentAdmin.js";
-import { inspectLot, previewReceive, receiveCards } from "../_lib/consignmentReceiving.js";
+import { inspectLot, previewReceive, receiveCards, requestMinimums } from "../_lib/consignmentReceiving.js";
 import {
   cancelSale,
   listLot,
@@ -395,6 +395,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return sendJson(res, 200, await receiveCards(admin, staff, body));
       case "inspectLot":
         return sendJson(res, 200, await inspectLot(admin, staff, body));
+      case "requestMinimums":
+        return sendJson(res, 200, await requestMinimums(admin, staff, body));
       case "listLot":
         return sendJson(res, 200, await listLot(admin, staff, body));
       case "unlistLot":
