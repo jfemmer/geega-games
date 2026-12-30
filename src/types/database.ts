@@ -1248,8 +1248,10 @@ export type Database = {
           id: string
           recorded_at: string
           recorded_by: string | null
+          risk_acknowledgment: string | null
           signature_id: string | null
           source: string
+          user_id: string | null
         }
         Insert: {
           additional_insurance: boolean
@@ -1257,8 +1259,10 @@ export type Database = {
           id?: string
           recorded_at?: string
           recorded_by?: string | null
+          risk_acknowledgment?: string | null
           signature_id?: string | null
           source: string
+          user_id?: string | null
         }
         Update: {
           additional_insurance?: boolean
@@ -1266,8 +1270,10 @@ export type Database = {
           id?: string
           recorded_at?: string
           recorded_by?: string | null
+          risk_acknowledgment?: string | null
           signature_id?: string | null
           source?: string
+          user_id?: string | null
         }
         Relationships: []
       }
@@ -6674,6 +6680,16 @@ export type Database = {
           p_user_id: string
         }
         Returns: string
+      }
+      consignment_set_insurance_election: {
+        Args: {
+          p_additional_insurance: boolean
+          p_consignment_id: string
+          p_email: string
+          p_risk_acknowledgment: string | null
+          p_user_id: string
+        }
+        Returns: Json
       }
       consignment_unlist_lot: {
         Args: { p_actor: string; p_lot_id: string; p_quantity: number }

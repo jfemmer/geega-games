@@ -1,14 +1,19 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type * as React from "react";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createFakeState, createFakeSupabase, fakeResponse, type FakeState } from "./helpers/fakeSupabase";
+import { DECLINE_INSURANCE_ACK } from "../src/store/lib/consignmentAgreement";
 
 // Consignment agreements over the API.
 //
 // /api/consignments (consignors): opening an invitation needs the invited
 // email's account; signing passes the session's own identity, IP and browser
 // to consignment_sign_agreement, then stores and emails the signed PDF;
-// a signed PDF link is only for its signer.
+// declining insurance passes the separate risk confirmation through; a
+// consignor can switch insurance from their account (declining needs the
+// risk confirmation) and gets an email record of it; a signed PDF link is
+// only for its signer.
 //
 // /api/admin/consignments: creating a consignment links an existing account,
 // sending one stores only the token's hash and emails the link, and
@@ -186,12 +191,108 @@ describe("signing", () => {
     expect(sig.emailed_at).toBeTruthy();
   });
 
+  it("passes the risk confirmation through only when it was given", async () => {
+    const calls: Record<string, unknown>[] = [];
+    state.rpc.consignment_sign_agreement = (a) => {
+      calls.push(a);
+      return { data: null, error: { code: "GC038", message: "Stop here." } };
+    };
+    await as("pat-token", "POST", {}, { ...body, additionalInsurance: false, acknowledgments: { ...body.acknowledgments, insurance_declined: true } });
+    await as("pat-token", "POST", {}, { ...body, additionalInsurance: false, acknowledgments: { ...body.acknowledgments, insurance_declined: "yes" } });
+    expect(calls[0].p_acknowledgments).toMatchObject({ insurance_declined: true });
+    expect(calls[0].p_additional_insurance).toBe(false);
+    expect(Object.keys(calls[1].p_acknowledgments as object)).not.toContain("insurance_declined");
+  });
+
   it("passes the database's refusal through as a clear message", async () => {
     state.rpc.consignment_sign_agreement = () => ({ data: null, error: { code: "GC038", message: "Answer Yes or No for every sales channel." } });
     const res = await as("pat-token", "POST", {}, body);
     expect(res.statusCode).toBe(400);
     expect(res.body.message).toBe("Answer Yes or No for every sales channel.");
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe("switching insurance from the account", () => {
+  const switchTo = (token: string | null, body: Record<string, unknown>) => as(token, "POST", {}, { action: "insurance", consignmentId: C1, ...body });
+  let args: Record<string, unknown> | null;
+
+  beforeEach(() => {
+    args = null;
+    state.tables.consignments[0].status = "signed";
+    state.tables.consignment_agreements[0].status = "signed";
+    state.tables.consignment_agreements[0].terms_snapshot = { insurance: { service: "USPS Ground Advantage", includedCoverageCents: 10000 } };
+    state.rpc.consignment_set_insurance_election = (a) => {
+      args = a;
+      return { data: { changed: true, additionalInsurance: a.p_additional_insurance, recordedAt: "2026-12-30T22:15:00.000000Z", consignmentNumber: 1001 }, error: null };
+    };
+  });
+
+  it("needs a signed-in account and a consignment", async () => {
+    expect((await switchTo(null, { additionalInsurance: true })).statusCode).toBe(401);
+    expect((await switchTo("pat-token", { consignmentId: "nope", additionalInsurance: true })).statusCode).toBe(400);
+    expect((await switchTo("pat-token", { additionalInsurance: "yes" })).statusCode).toBe(400);
+    expect(args).toBeNull();
+  });
+
+  it("won't decline without the risk confirmation", async () => {
+    const res = await switchTo("pat-token", { additionalInsurance: false });
+    expect(res.statusCode).toBe(400);
+    expect(res.body.message).toMatch(/accept the risk of declining/);
+    expect(args).toBeNull();
+  });
+
+  it("declines with the session's identity and our exact risk wording, then emails a record", async () => {
+    const res = await switchTo("pat-token", { additionalInsurance: false, acceptRisk: true, riskText: "something else" });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ ok: true, changed: true, additionalInsurance: false, emailed: true });
+    expect(args).toEqual({
+      p_consignment_id: C1,
+      p_user_id: PAT,
+      p_email: "pat@x.com",
+      p_additional_insurance: false,
+      p_risk_acknowledgment: DECLINE_INSURANCE_ACK.label,
+    });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ emailType: "consignment_insurance_changed", to: "pat@x.com", subject: "You declined shipping insurance for GG-C-1001 — Geega Games" });
+    expect(sent[0].text).toContain("carry only the $100.00 of coverage included with USPS Ground Advantage");
+    expect(sent[0].text).toContain(DECLINE_INSURANCE_ACK.label);
+    expect(sent[0].text).toContain("Didn't make this change? Reply to this email right away.");
+  });
+
+  it("turns insurance on without any confirmation, and sends no risk wording", async () => {
+    const res = await switchTo("pat-token", { additionalInsurance: true });
+    expect(res.statusCode).toBe(200);
+    expect(args).toMatchObject({ p_additional_insurance: true, p_risk_acknowledgment: null });
+    expect(sent[0]).toMatchObject({ subject: "Shipping insurance is on for GG-C-1001 — Geega Games" });
+    expect(sent[0].text).toContain("we'll insure it for its full value");
+  });
+
+  it("renders the confirmation email for both choices", async () => {
+    const { render } = await import("@react-email/render");
+    await switchTo("pat-token", { additionalInsurance: false, acceptRisk: true });
+    await switchTo("pat-token", { additionalInsurance: true });
+    const [declined, insured] = await Promise.all(sent.map(async (m) => (await render((m as unknown as { react: React.ReactElement }).react)).replace(/&#x27;|&#39;/g, "'")));
+    expect(declined).toContain("You declined shipping insurance");
+    expect(declined).toContain("you bear the entire loss above that");
+    expect(declined).toContain("We strongly recommend insurance.");
+    expect(declined).toContain("https://geega-games.com/account/consignments");
+    expect(insured).toContain("Shipping insurance is on");
+    expect(insured).not.toContain("strongly recommend");
+  });
+
+  it("emails nothing when the choice didn't change", async () => {
+    state.rpc.consignment_set_insurance_election = () => ({ data: { changed: false, additionalInsurance: true }, error: null });
+    const res = await switchTo("pat-token", { additionalInsurance: true });
+    expect(res.body).toEqual({ ok: true, changed: false, additionalInsurance: true, emailed: false });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("passes the database's refusal through", async () => {
+    state.rpc.consignment_set_insurance_election = () => ({ data: null, error: { code: "GC030", message: "That consignment isn't there." } });
+    const res = await switchTo("eve-token", { additionalInsurance: true });
+    expect(res.statusCode).toBe(404);
+    expect(res.body.message).toBe("That consignment isn't there.");
   });
 });
 

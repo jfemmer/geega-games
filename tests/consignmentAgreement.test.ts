@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   ACKNOWLEDGMENTS,
+  DECLINE_INSURANCE_ACK,
+  DECLINE_RISK_PROBLEM,
   commissionTableMd,
   emptyAnswers,
   parseAgreement,
@@ -94,6 +96,40 @@ describe("rendering version 1", () => {
     expect(() => renderAgreement(V1 + "\n\n{{secret_field}}", ctx)).toThrow(/unknown field/);
   });
 
+  it("puts every shipment's risk on the consignor and strongly recommends insurance", () => {
+    const md = renderAgreement(V1, ctx);
+    // Shipping to us: their choice, their risk, insurance recommended.
+    expect(md).toContain("**2.4 Shipping cards to us: your choice, your risk.**");
+    expect(md).toContain("Whether to insure that package is your decision.");
+    expect(md).toContain("Geega Games owes you nothing for it, and those cards never become Consigned Cards.");
+    expect(md).toContain("**We strongly recommend a tracked service insured for the full value of the cards");
+    // Every leg, in one place.
+    expect(md).toContain("**5.1 Shipping risk is yours.** Your cards travel at your risk every time they are shipped");
+    expect(md).toContain("**For that reason, we strongly recommend insuring every shipment of your cards for their full value.**");
+    // The election: Option A recommended, Option B spelled out, and switchable.
+    expect(md).toContain("Neither is pre-selected, but we strongly recommend Option A.");
+    expect(md).toContain("**Option A (recommended): Approve additional insurance.**");
+    expect(md).toContain("**Option B: Decline additional insurance and accept the risk.**");
+    expect(md).toContain("you alone bear the entire uncovered loss of your card");
+    expect(md).toContain("Geega Games will not make up any part of the difference.");
+    expect(md).toContain("You may switch between Option A and Option B at any time in your account.");
+    expect(md).toContain("ordinarily includes insurance up to $100.00");
+    // Returns, and the one narrow exception for our own mistakes.
+    expect(md).toContain("Returned cards travel at your risk under Section 5.1");
+    expect(md).toContain("This is the only exception to Section 5.1.");
+  });
+
+  it("keeps every cross-reference pointing at a clause that exists", () => {
+    const md = renderAgreement(V1, ctx);
+    const clauses = new Set([...md.matchAll(/^\*\*(\d+\.\d+) /gm)].map((m) => m[1]));
+    const refs = [...md.matchAll(/Sections? (\d+\.\d+)(?: and (\d+\.\d+))?/g)].flatMap((m) => [m[1], m[2]]).filter(Boolean);
+    expect(refs.length).toBeGreaterThan(10);
+    for (const r of refs) expect(clauses, `Section ${r}`).toContain(r);
+    // The renumbered clauses are referenced where they now live.
+    expect(md).toContain("only if you approved additional insurance under Section 5.3");
+    expect(md).toContain("Except as stated in Sections 5.6 and 8.1");
+  });
+
   it("shows a single open-ended tier as any price", () => {
     expect(commissionTableMd([{ maxPriceCents: null, rateBps: 1500 }])).toContain("| Any price | 15% of the Net Sale Amount |");
   });
@@ -137,10 +173,24 @@ describe("reading the text into blocks", () => {
 
 describe("the signing form's checks", () => {
   const allAcks = Object.fromEntries(ACKNOWLEDGMENTS.map((a) => [a.key, true]));
-  const ready = { acknowledgments: allAcks, channels: { website: true, tcgplayer: false, ebay: false }, additionalInsurance: false, legalName: "Pat Consignor", typedSignature: "pat  consignor" };
+  const ready = { acknowledgments: allAcks, channels: { website: true, tcgplayer: false, ebay: false }, additionalInsurance: true, legalName: "Pat Consignor", typedSignature: "pat  consignor" };
 
   it("is ready when everything is answered", () => {
     expect(signingProblems(ready)).toEqual([]);
+  });
+
+  it("needs a separate risk confirmation to decline insurance", () => {
+    expect(signingProblems({ ...ready, additionalInsurance: false })).toEqual([DECLINE_RISK_PROBLEM]);
+    expect(signingProblems({ ...ready, additionalInsurance: false, acknowledgments: { ...allAcks, [DECLINE_INSURANCE_ACK.key]: true } })).toEqual([]);
+    // It isn't one of the always-required acknowledgments.
+    expect(ACKNOWLEDGMENTS.map((a) => a.key)).not.toContain(DECLINE_INSURANCE_ACK.key);
+  });
+
+  it("says plainly in the acknowledgments that shipping risk is the consignor's", () => {
+    const label = ACKNOWLEDGMENTS.find((a) => a.key === "shipping_liability")!.label;
+    expect(label).toMatch(/travel at my own risk every time they're shipped/);
+    expect(label).toMatch(/strongly recommends insuring every shipment/);
+    expect(DECLINE_INSURANCE_ACK.label).toMatch(/I alone bear any loss above the included coverage/);
   });
 
   it("starts with nothing pre-selected", () => {

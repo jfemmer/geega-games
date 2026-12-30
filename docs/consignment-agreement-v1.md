@@ -33,7 +33,7 @@ In this Agreement:
 
 If any of these is untrue, we may remove the affected card from sale and return it to you at your expense, and you are responsible for resulting buyer refunds and costs.
 
-**2.4 Shipping cards to us.** You choose how to send cards to us and pay that shipping unless we agree otherwise in writing. Cards are at your risk until our records show we received them. We recommend tracked, insured shipping with cards in sleeves and top-loaders. We will confirm receipt by email.
+**2.4 Shipping cards to us: your choice, your risk.** You choose how to send your cards to us, and you pay for that shipping, including any insurance, unless we agree otherwise in writing. Whether to insure that package is your decision. Until our records show we received the package, the cards in it are entirely at your risk: if the package is lost, stolen, or damaged on the way, Geega Games owes you nothing for it, and those cards never become Consigned Cards. **We strongly recommend a tracked service insured for the full value of the cards, with each card in a sleeve and top-loader inside a rigid package.** Any insurance claim for that package is yours to file with the carrier. We will help where we can, for example by confirming that a package never arrived. If a package arrives damaged, we will photograph it and its contents before inspection and send you the photos. We will confirm receipt by email.
 
 **2.5 Inspection and acceptance.** After receipt, we inspect each card for identity, printing, finish (foil or nonfoil), authenticity and condition. Our condition grading uses the TCGplayer condition guidelines (Near Mint, Lightly Played, Moderately Played, Heavily Played, Damaged). Your descriptions, quantities and grades are not binding on us until we accept them. We may decline any card, including cards below our minimum accepted value of {{min_card_value}} per card, cards we believe are inauthentic, or cards we do not expect to sell. We will list accepted cards on your Consignment Inventory Record and return declined cards to you under Section 7.
 
@@ -72,7 +72,7 @@ The rate is chosen by that one card's Final Selling Price before any deduction. 
 1. the marketplace fee the Sales Channel actually charged;
 2. payment processing fees actually charged, unless the channel's fee already includes processing (eBay does), in which case no separate processing fee is deducted;
 3. outbound postage actually paid to ship the card to the buyer, minus any shipping charge the buyer paid (Section 4.4);
-4. the actual premium for additional shipping insurance, only if you approved additional insurance under Section 5; and
+4. the actual premium for additional shipping insurance, only if you approved additional insurance under Section 5.3; and
 5. any other expense you specifically approve in writing for that sale.
 
 We do not deduct packaging supplies, labor, storage, photography, listing time, or our general overhead. No expense is deducted twice.
@@ -87,31 +87,33 @@ We do not deduct packaging supplies, labor, storage, photography, listing time, 
 
 **4.8 Estimates are not promises.** Any payout estimate or calculator we provide is for information only. Your proceeds are calculated after each sale from that sale's actual expenses and recorded in your account statement. A later change to estimated rates never changes proceeds already calculated.
 
-## 5. Shipping to buyers, insurance, and carrier loss
+## 5. Shipping risk, insurance, and carrier loss
 
-**5.1 How we ship.** For domestic sales we normally ship with {{insurance_service}}, which ordinarily includes insurance up to {{included_coverage}} for eligible shipments. We may use another service when it suits the sale better, such as a bubble mailer with tracking or Priority Mail for higher-value packages. Postage is a Transaction Expense under Section 4.3. On TCGplayer and eBay, the channel's shipping rules may control how a card is shipped.
+**5.1 Shipping risk is yours.** Your cards travel at your risk every time they are shipped: when you send them to us (Section 2.4), when we ship a sold card to its buyer, and when we return cards to you (Section 7.4). Geega Games is not an insurer and does not guarantee any shipment. If a package holding your cards is lost, stolen, or damaged in transit, the only money available to cover the loss is any carrier insurance on that package. Except for the losses we cause ourselves, listed in Section 5.6, any loss that insurance does not pay for is yours, not ours. **For that reason, we strongly recommend insuring every shipment of your cards for their full value.**
 
-**5.2 Your insurance election.** You choose one of these when you sign. Neither is pre-selected.
+**5.2 How we ship.** For domestic sales we normally ship with {{insurance_service}}, which ordinarily includes insurance up to {{included_coverage}} for eligible shipments. We may use another service when it suits the sale better, such as a bubble mailer with tracking or Priority Mail for higher-value packages. Postage is a Transaction Expense under Section 4.3. On TCGplayer and eBay, the channel's shipping rules may control how a card is shipped.
 
-- **Option A: Approve additional insurance.** When a package containing your card is worth more than the coverage included with the shipping service, we will buy additional USPS insurance up to the package's value. The actual premium is a Transaction Expense, allocated under Section 4.5. It reduces your Net Sale Amount, and so your proceeds, by roughly the premium less the Commission on it.
-- **Option B: Decline additional insurance.** We will rely only on any coverage automatically included with the shipping service. If a package is lost or damaged in transit and its value exceeds that coverage, you bear the uncovered loss of your card as described in Section 5.4. This can mean receiving nothing for a card that was sold and lost.
+**5.3 Your insurance election.** For packages we ship to buyers, you choose one of these when you sign. Neither is pre-selected, but we strongly recommend Option A.
 
-Your election applies to every sale until you change it in your account. A change applies only to sales made after you change it.
+- **Option A (recommended): Approve additional insurance.** When a package containing your card is worth more than the coverage included with the shipping service, we will buy additional USPS insurance up to the package's value. Packages worth no more than the included coverage cost nothing extra. The actual premium is a Transaction Expense, allocated under Section 4.5. It reduces your Net Sale Amount, and so your proceeds, by roughly the premium less the Commission on it.
+- **Option B: Decline additional insurance and accept the risk.** We will rely only on the coverage automatically included with the shipping service. If a package is lost or damaged in transit and its value is more than that coverage, you alone bear the entire uncovered loss of your card, as described in Section 5.5. You may receive nothing at all for a card that sold and was lost, and Geega Games will not make up any part of the difference. If you choose Option B, you must also confirm separately that you accept this risk.
 
-**5.3 How insurance is calculated.** Insurance is bought for the whole package based on the total value of all cards in it, not separately for each card. No additional insurance is bought when included coverage already covers the package. The premium is the rate USPS charges when the label is bought, under its published price schedule then in effect, and is allocated across the cards in that package under Section 4.5. Packages worth more than USPS's maximum insurable amount, or ineligible for insurance, are reviewed by us before shipping and we may ship them by a different service. Insurance does not guarantee that a carrier will approve a claim or pay the full amount.
+You may switch between Option A and Option B at any time in your account. Your election applies to every package we ship after you make it, until you switch again. Each switch to Option B requires you to confirm again that you accept the risk.
 
-**5.4 Lost or damaged shipments.** If the carrier loses or damages a package containing your sold card, and the buyer receives a refund:
+**5.4 How insurance is calculated.** Insurance is bought for the whole package based on the total value of all cards in it, not separately for each card. No additional insurance is bought when included coverage already covers the package. The premium is the rate USPS charges when the label is bought, under its published price schedule then in effect, and is allocated across the cards in that package under Section 4.5. Packages worth more than USPS's maximum insurable amount, or ineligible for insurance, are reviewed by us before shipping and we may ship them by a different service. Insurance does not guarantee that a carrier will approve a claim or pay the full amount.
+
+**5.5 Lost or damaged shipments.** If the carrier loses or damages a package containing your sold card, and the buyer receives a refund:
 
 1. the sale is reversed, and no Commission is charged on it;
 2. we file a claim with the carrier for every package where coverage applies, within the carrier's deadlines, and pursue it with reasonable diligence;
 3. any claim payment received for your card, up to its Final Selling Price, is treated as the sale price and settled to you under Section 4, as if the card had sold; and
-4. any loss above the coverage and claim payment received for your card is borne by you, unless Section 5.5 applies.
+4. any loss above the coverage and claim payment received for your card is borne entirely by you, unless Section 5.6 applies.
 
 If the card is damaged but returned to us, we will give you the choice to relist it at its new grade or have it returned to you.
 
-**5.5 Losses Geega Games is responsible for.** Section 5.4 does not apply, and we will pay you the Consignor Proceeds you would have received on the original sale, when the loss or damage results from our own negligence or misconduct, including improper packaging, a wrong address we entered, failing to buy insurance you approved, or failing to file a claim on time. Nothing in this Agreement limits our responsibility for our own negligence, fraud, or willful misconduct.
+**5.6 Losses Geega Games is responsible for.** Sections 5.1 and 5.5 do not apply when a loss or damage in transit results from our own negligence or misconduct, including improper packaging, a wrong address we entered, failing to buy insurance you approved or paid for, or failing to file a claim on time. In that case we will pay you the Consignor Proceeds you would have received on the original sale or, for a card we were returning to you, the amount described in Section 8.1. This is the only exception to Section 5.1. Nothing in this Agreement limits our responsibility for our own negligence, fraud, or willful misconduct.
 
-**5.6 Records.** For each shipment we record the tracking number, carrier, service, declared package value, insurance purchased and its cost, and any claim and its outcome. These records are visible in your account for shipments containing your cards.
+**5.7 Records.** For each shipment we record the tracking number, carrier, service, declared package value, insurance purchased and its cost, and any claim and its outcome. These records are visible in your account for shipments containing your cards.
 
 ## 6. Buyer inspection, payouts, refunds, and chargebacks
 
@@ -145,8 +147,8 @@ If the card is damaged but returned to us, we will give you the choice to relist
 
 1. we remove the cards from every Sales Channel within 2 Business Days;
 2. any card already sold, or committed to a sale awaiting shipment, delivery or the end of its inspection period, stays committed to that sale and is settled under Section 6; it is not returned;
-3. we send you the return shipping cost, and you pay it before we ship, unless the return is because we ended the Agreement without cause, in which case we pay it;
-4. we ship the cards by a tracked service, insured for their value unless you tell us in writing not to; and
+3. we send you the return shipping cost, including insurance for the cards' value unless you decline it, and you pay it before we ship, unless the return is because we ended the Agreement without cause, in which case we pay it;
+4. we ship the cards by a tracked service, insured for their value unless you tell us in writing not to insure them. Returned cards travel at your risk under Section 5.1: if you decline return insurance, any loss or damage in transit is entirely yours, except as stated in Section 5.6. We strongly recommend insuring returns; and
 5. we confirm the shipment and tracking by email.
 
 Declined cards from Section 2.5 are returned the same way.
@@ -157,7 +159,7 @@ Declined cards from Section 2.5 are returned the same way.
 
 **8.1 Loss or damage in our possession.** If a Consigned Card is lost, stolen or damaged while in our possession (after we receive it and before it is handed to a carrier for a buyer or for return to you), we will pay you, at your choice, the card's then-current TCGplayer Market Price for its graded condition, or the amount you would have received had it sold at its listed price, less any proceeds already paid for it. [Attorney: confirm whether a business insurance policy covers consigned goods and align this section with it.]
 
-**8.2 Limit on our liability.** Except as stated in Sections 5.5 and 8.1, and except for our negligence, fraud, or willful misconduct, our total liability to you for any claim about a Consigned Card is limited to the amount stated in Section 8.1 for that card. Neither of us is liable to the other for indirect, lost-profit or consequential damages. We do not promise that any card will sell, sell by any date, or sell at any price.
+**8.2 Limit on our liability.** Except as stated in Sections 5.6 and 8.1, and except for our negligence, fraud, or willful misconduct, our total liability to you for any claim about a Consigned Card is limited to the amount stated in Section 8.1 for that card. Neither of us is liable to the other for indirect, lost-profit or consequential damages. We do not promise that any card will sell, sell by any date, or sell at any price.
 
 **8.3 Taxes.** We collect and remit any sales tax due on sales we make, as required by the states where buyers are located and by the marketplaces. Sales tax is never part of your proceeds. You are responsible for any income tax on your proceeds. If the law requires us to report payments to you to a tax authority, you agree to provide the information we need, such as a Form W-9, and we may withhold payment until you do. [Attorney/accountant: confirm Form 1099 reporting thresholds that apply to consignment payouts made directly, and by PayPal, Venmo, or Zelle.]
 

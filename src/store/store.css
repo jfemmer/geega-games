@@ -8214,6 +8214,50 @@ html {
 .gg-consign__choice input,
 .gg-consign__option input { flex: none; width: 1.1rem; height: 1.1rem; margin-top: 0.15rem; accent-color: #663399; }
 .gg-consign__option + .gg-consign__option { margin-top: 0.5rem; }
+/* Shipping risk and insurance (signing page and Account > Consignments). */
+.gg-consign__risk {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid #fde68a;
+  border-left: 4px solid #b45309;
+  border-radius: 10px;
+  background: #fffbeb;
+  color: #3b2a12;
+  line-height: 1.5;
+}
+.gg-consign__risk p { margin: 0; }
+.gg-consign__risk--warn { border-color: #fecdca; border-left-color: #b42318; background: #fef3f2; color: #55160c; justify-items: start; }
+.gg-consign__sub { margin: 0.35rem 0 0; font-size: 1rem; }
+.gg-consign__text { margin: 0; line-height: 1.5; }
+.gg-consign__ins { padding-top: 0; border-top: 0; }
+.gg-consign__rec {
+  display: inline-block;
+  margin: 0 0.4rem 0.15rem 0;
+  padding: 0.05rem 0.5rem;
+  border-radius: 999px;
+  background: #1f6b43;
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  vertical-align: 1px;
+}
+.gg-consign__option--rec { border-color: #9fd4b6; }
+.gg-consign__option--rec.is-on { border-color: #1f6b43; background: #ecf8f1; }
+.gg-consign__option--risk.is-on { border-color: #b42318; background: #fef3f2; }
+.gg-consign__decline {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: start;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid #fecdca;
+  border-radius: 10px;
+  background: #fff8f7;
+  color: #55160c;
+}
+.gg-consign__decline p { margin: 0; }
+.gg-consign__decline .gg-tc-ack { background: #fff; color: #241d31; width: 100%; box-sizing: border-box; }
 .gg-consign__acks { display: grid; gap: 0.5rem; }
 .gg-tc-ack.is-locked { opacity: 0.55; cursor: not-allowed; }
 .gg-consign__sign { display: grid; gap: 0.75rem; }
@@ -8268,6 +8312,11 @@ html {
 .gg-myconsign__actions { display: grid; gap: 0.4rem; }
 .gg-myconsign__pdf { display: grid; gap: 0.3rem; justify-items: start; }
 .gg-myconsign__hash { margin: 0; font-size: 0.75rem; color: #8a8195; word-break: break-all; }
+.gg-myconsign__ins { display: grid; gap: 0.6rem; padding-top: 0.75rem; border-top: 1px solid #ece6f2; }
+.gg-myconsign__ins h3 { margin: 0; font-size: 1.05rem; }
+.gg-myconsign__insok { margin: 0; color: #1f6b43; font-weight: 600; }
+.gg-myconsign__insform { display: grid; gap: 0.6rem; padding-top: 0.35rem; }
+.gg-myconsign__insform > .gg-btn { justify-self: start; }
 .gg-myconsign__estimator { display: grid; gap: 0.75rem; justify-items: start; }
 .gg-myconsign__estimator .gg-pe { width: 100%; }
 .gg-myconsign__cards h3 { margin: 0 0 0.25rem; font-size: 1.05rem; }
@@ -8295,6 +8344,7 @@ html {
 .gg-myconsign__payout--void { color: #8a8195; text-decoration: line-through; }
 @media (max-width: 560px) {
   .gg-myconsign__facts div { grid-template-columns: 1fr; gap: 0.1rem; }
+  .gg-myconsign__insform > .gg-btn { justify-self: stretch; }
   .gg-myconsign__card { grid-template-columns: 48px 1fr; }
   .gg-myconsign__cardstatus { grid-column: 2; justify-self: start; }
   .gg-myconsign__sale { grid-template-columns: 1fr; }

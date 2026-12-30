@@ -8,7 +8,7 @@
 import { useEffect, useState } from "react";
 import { isSupabaseConfigured, supabase } from "../../supabase";
 import { parseEstimatorConfig, type EstimatorConfig } from "./consignmentConfig";
-import type { AgreementTerms, AcknowledgmentKey, ChannelAnswers } from "./consignmentAgreement";
+import type { AgreementTerms, ChannelAnswers, SigningAckKey } from "./consignmentAgreement";
 import type { ConsignmentChannel } from "./consignmentMath";
 
 export { parseEstimatorConfig, type EstimatorConfig } from "./consignmentConfig";
@@ -120,7 +120,7 @@ export function loadInvite(token: string): Promise<InviteView> {
 export interface SignInput {
   t: string;
   agreementSha256: string;
-  acknowledgments: Partial<Record<AcknowledgmentKey, boolean>>;
+  acknowledgments: Partial<Record<SigningAckKey, boolean>>;
   channels: ChannelAnswers;
   additionalInsurance: boolean | null;
   legalName: string;
@@ -129,6 +129,18 @@ export interface SignInput {
 
 export function signAgreement(input: SignInput): Promise<{ ok: true; agreementId: string; pdfReady: boolean }> {
   return call({ method: "POST", body: { action: "sign", ...input } });
+}
+
+/**
+ * Switch a signed consignment between Option A (insure packages over the
+ * included coverage) and Option B (decline). Declining needs acceptRisk.
+ */
+export function setInsuranceElection(input: {
+  consignmentId: string;
+  additionalInsurance: boolean;
+  acceptRisk: boolean;
+}): Promise<{ ok: true; changed: boolean; additionalInsurance: boolean; emailed: boolean }> {
+  return call({ method: "POST", body: { action: "insurance", ...input } });
 }
 
 /** Open the signed PDF (a short-lived link) in a new tab. */

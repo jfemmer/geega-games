@@ -29,7 +29,8 @@ export const ACKNOWLEDGMENTS = [
   },
   {
     key: "shipping_liability",
-    label: "I understand how carrier loss and damage are handled, including the risk I accept if I decline additional insurance (Section 5).",
+    label:
+      "I understand my cards travel at my own risk every time they're shipped (to Geega Games, to buyers, and back to me), that Geega Games strongly recommends insuring every shipment, and that any loss insurance doesn't cover is mine (Sections 2.4, 5 and 7.4).",
   },
   {
     key: "inspection",
@@ -40,6 +41,20 @@ export const ACKNOWLEDGMENTS = [
 ] as const;
 
 export type AcknowledgmentKey = (typeof ACKNOWLEDGMENTS)[number]["key"];
+
+/**
+ * The extra confirmation required only when a consignor declines additional
+ * insurance (Option B), at signing or when switching later in their account.
+ * The database requires it too (consignment_sign_agreement and
+ * consignment_set_insurance_election), and it's printed on the signed PDF.
+ */
+export const DECLINE_INSURANCE_ACK = {
+  key: "insurance_declined",
+  label:
+    "I am declining additional insurance. I understand that I alone bear any loss above the included coverage, that I may receive nothing for a card lost or damaged in shipping, and that Geega Games will not make up the difference (Section 5.3, Option B).",
+} as const;
+
+export type SigningAckKey = AcknowledgmentKey | typeof DECLINE_INSURANCE_ACK.key;
 
 export const CHANNEL_DISCLOSURES: Record<ConsignmentChannel, string> = {
   website:
@@ -303,8 +318,10 @@ export function emptyAnswers(): ChannelAnswers {
 }
 
 /** Why the form can't be signed yet, in the order the page asks. Empty = ready. */
+export const DECLINE_RISK_PROBLEM = "Confirm that you accept the risk of declining additional insurance, or approve insurance instead.";
+
 export function signingProblems(input: {
-  acknowledgments: Partial<Record<AcknowledgmentKey, boolean>>;
+  acknowledgments: Partial<Record<SigningAckKey, boolean>>;
   channels: ChannelAnswers;
   additionalInsurance: boolean | null;
   legalName: string;
@@ -315,6 +332,7 @@ export function signingProblems(input: {
   if (CONSIGNMENT_CHANNELS.some((c) => input.channels[c] === null)) out.push("Answer Yes or No for each sales channel.");
   else if (!CONSIGNMENT_CHANNELS.some((c) => input.channels[c] === true)) out.push("Approve at least one sales channel, or we can't sell your cards.");
   if (input.additionalInsurance === null) out.push("Choose whether to approve additional shipping insurance.");
+  else if (input.additionalInsurance === false && input.acknowledgments[DECLINE_INSURANCE_ACK.key] !== true) out.push(DECLINE_RISK_PROBLEM);
   if (ACKNOWLEDGMENTS.some((a) => input.acknowledgments[a.key] !== true)) out.push("Tick every acknowledgment.");
   if (norm(input.legalName).length < 2) out.push("Enter your full legal name.");
   else if (norm(input.typedSignature) !== norm(input.legalName)) out.push("Type your full legal name again, exactly, as your signature.");

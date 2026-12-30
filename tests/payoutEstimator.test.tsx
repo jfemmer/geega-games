@@ -124,7 +124,7 @@ describe("PayoutEstimator", () => {
     const channels = screen.getByRole("group", { name: "Sales channel" });
     expect(within(channels).queryByLabelText("TCGplayer")).toBeNull();
     expect(within(channels).getByLabelText("eBay")).toBeInTheDocument();
-    expect(screen.getByText(/Your signed election: additional insurance declined/)).toBeInTheDocument();
+    expect(screen.getByText(/Your current choice: additional insurance declined/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Compare sales channels" })).toBeInTheDocument();
   });
 

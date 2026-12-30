@@ -70,11 +70,22 @@ export interface SignatureRecord {
   user_agent: string | null;
   channels: Record<ConsignmentChannel, boolean>;
   additional_insurance: boolean;
+  /** Each acknowledgment the signer ticked; insurance_declined only with Option B. */
+  acknowledgments?: Record<string, boolean>;
   agreement_sha256: string;
   record_sha256: string;
   pdf_sha256: string | null;
   emailed_at: string | null;
   hasPdf: boolean;
+}
+
+export interface InsuranceElectionRecord {
+  id: string;
+  additional_insurance: boolean;
+  source: "signature" | "consignor_request" | "staff_on_consignor_request";
+  recorded_at: string;
+  recorded_by: string | null;
+  risk_acknowledgment: string | null;
 }
 
 export interface ConsignmentDetail {
@@ -94,6 +105,8 @@ export interface ConsignmentDetail {
   agreements: AgreementRecord[];
   signatures: SignatureRecord[];
   elections: { channels: Partial<Record<ConsignmentChannel, boolean>>; additionalInsurance: boolean | null } | null;
+  /** Every insurance election, newest first (signing, then any switches in the consignor's account). */
+  insuranceHistory?: InsuranceElectionRecord[];
   batches: ReceivingBatch[];
   lots: LotRecord[];
   lotEvents: LotEvent[];

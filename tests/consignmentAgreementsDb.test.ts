@@ -9,6 +9,9 @@ import { STANDINS, UPSERT } from "./helpers/tradeDbStandins";
 // terms; signing checks the invited consignor, the exact text, every
 // acknowledgment and election, and records everything at once; signing
 // records can't be changed; a consignor sees only their own consignments.
+// Shipping risk (20261230120000_consignment_shipping_risk.sql): declining
+// insurance needs its own risk confirmation, at signing and when switching
+// in the account, and version 1's draft text carries the revised wording.
 
 const MIGRATIONS = [
   "../supabase/migrations/20261024170000_trades.sql",
@@ -19,7 +22,10 @@ const MIGRATIONS = [
   "../supabase/migrations/20261028030000_trade_meet_spot.sql",
   "../supabase/migrations/20261028120000_consignment_foundation.sql",
   "../supabase/migrations/20261028150000_consignment_agreements.sql",
+  "../supabase/migrations/20261230120000_consignment_shipping_risk.sql",
 ].map((path) => readFileSync(new URL(path, import.meta.url), "utf8"));
+const SHIPPING_RISK = MIGRATIONS[MIGRATIONS.length - 1];
+const V1_DOC = readFileSync(new URL("../docs/consignment-agreement-v1.md", import.meta.url), "utf8");
 
 // oxlint-disable-next-line typescript/no-explicit-any
 type Row = Record<string, any>;
@@ -102,6 +108,13 @@ describe("agreement versions", () => {
     expect(v1.body_md).toMatch(/## 9\. Governing law/);
     expect(v1.body_md).toContain("{{fee_table}}");
     expect(v1.body_sha256).toBe(sha(v1.body_md));
+  });
+
+  it("carries the revised shipping-risk wording, identical to docs/consignment-agreement-v1.md", async () => {
+    const v1 = await one(`select body_md, change_summary from public.consignment_agreement_versions where version_number = 1`);
+    expect(v1.body_md).toBe(V1_DOC.replace(/\n+$/, ""));
+    expect(v1.body_md).toContain("**5.1 Shipping risk is yours.**");
+    expect(v1.change_summary).toMatch(/shipping risk is the consignor's/);
   });
 
   it("can't be sent until published", async () => {
@@ -250,5 +263,106 @@ describe("a consignor's own view", () => {
     await asUser(eve);
     expect((await one(`select public.my_consignments() as m`)).m).toEqual([]);
     await asUser("");
+  });
+});
+
+describe("shipping insurance", () => {
+  const RISK = "I am declining additional insurance and accept the risk.";
+  let declineId: string;
+  let unsignedId: string;
+
+  beforeAll(async () => {
+    const consignor = await one(`select id from public.consignors limit 1`);
+    declineId = (await one(`insert into public.consignments (consignor_id) values ($1) returning id`, [consignor.id])).id;
+    unsignedId = (await one(`insert into public.consignments (consignor_id) values ($1) returning id`, [consignor.id])).id;
+  });
+
+  const setInsurance = (id: string, insured: boolean | null, ack: string | null = null, user = pat) =>
+    db.query<Row>(`select public.consignment_set_insurance_election($1, $2, 'Pat@X.com', $3, $4) as r`, [id, user, insured, ack]).then((r) => r.rows[0].r);
+
+  it("signing with Option B needs the separate risk confirmation, which is kept in the record", async () => {
+    await asRole("service_role");
+    try {
+      const agreement = (
+        await one(
+          `select public.consignment_create_invitation($1, $2, $3, '{}'::jsonb, 'pat@x.com', $4, now() + interval '1 day', 'jacob') as id`,
+          [declineId, versionId, RENDERED, "f".repeat(64)],
+        )
+      ).id as string;
+      const refused = await sign(agreement, { insurance: false });
+      expect(refused?.code).toBe("GC038");
+      expect(refused?.message).toMatch(/accept the risk of declining additional insurance/);
+      expect((await one(`select count(*)::int as n from public.consignment_signatures where agreement_id = $1`, [agreement])).n).toBe(0);
+
+      expect(await sign(agreement, { insurance: false, acks: { ...ACKS, insurance_declined: true } })).toBeNull();
+      const s = await one(`select additional_insurance, acknowledgments from public.consignment_signatures where agreement_id = $1`, [agreement]);
+      expect(s.additional_insurance).toBe(false);
+      expect(s.acknowledgments).toEqual({ ...ACKS, insurance_declined: true });
+      const e = await one(`select source, user_id, risk_acknowledgment from public.consignment_insurance_elections where consignment_id = $1`, [declineId]);
+      expect(e).toEqual({ source: "signature", user_id: pat, risk_acknowledgment: null });
+    } finally {
+      await asRole("");
+    }
+  });
+
+  it("keeps only the always-required acknowledgments with Option A", async () => {
+    const s = await one(`select acknowledgments from public.consignment_signatures where consignment_id = $1`, [consignmentId]);
+    expect(s.acknowledgments).toEqual(ACKS);
+  });
+
+  it("lets only the consignor's own account switch, on a signed consignment", async () => {
+    expect((await errorOf(`select public.consignment_set_insurance_election($1, $2, 'pat@x.com', true, null)`, [consignmentId, pat]))?.code).toBe("42501");
+    await asRole("service_role");
+    try {
+      expect((await errorOf(`select public.consignment_set_insurance_election($1, $2, 'eve@x.com', false, $3)`, [consignmentId, eve, RISK]))?.code).toBe("GC030");
+      expect((await errorOf(`select public.consignment_set_insurance_election(gen_random_uuid(), $1, 'pat@x.com', true, null)`, [pat]))?.code).toBe("GC030");
+      expect((await errorOf(`select public.consignment_set_insurance_election($1, $2, 'pat@x.com', true, null)`, [unsignedId, pat]))?.code).toBe("GC031");
+      expect((await errorOf(`select public.consignment_set_insurance_election($1, $2, 'pat@x.com', null, null)`, [consignmentId, pat]))?.code).toBe("GC038");
+    } finally {
+      await asRole("");
+    }
+  });
+
+  it("needs the risk confirmation to switch to Option B, and records who and what", async () => {
+    await asRole("service_role");
+    try {
+      const before = (await one(`select count(*)::int as n from public.consignment_insurance_elections where consignment_id = $1`, [consignmentId])).n;
+      expect((await errorOf(`select public.consignment_set_insurance_election($1, $2, 'pat@x.com', false, null)`, [consignmentId, pat]))?.code).toBe("GC038");
+      expect((await errorOf(`select public.consignment_set_insurance_election($1, $2, 'pat@x.com', false, '  ')`, [consignmentId, pat]))?.code).toBe("GC038");
+
+      const off = await setInsurance(consignmentId, false, RISK);
+      expect(off).toMatchObject({ changed: true, additionalInsurance: false, consignmentNumber: 1001 });
+      expect((await one(`select public.consignment_current_elections($1) as e`, [consignmentId])).e.additionalInsurance).toBe(false);
+      const row = await one(
+        `select source, recorded_by, user_id, risk_acknowledgment, signature_id from public.consignment_insurance_elections where id = $1`,
+        [off.electionId],
+      );
+      expect(row).toEqual({ source: "consignor_request", recorded_by: "pat@x.com", user_id: pat, risk_acknowledgment: RISK, signature_id: null });
+
+      // Choosing what's already in force records nothing.
+      expect(await setInsurance(consignmentId, false, RISK)).toEqual({ changed: false, additionalInsurance: false });
+
+      // Back to Option A: no confirmation needed, none kept.
+      const on = await setInsurance(consignmentId, true, RISK);
+      expect(on).toMatchObject({ changed: true, additionalInsurance: true });
+      expect((await one(`select risk_acknowledgment from public.consignment_insurance_elections where id = $1`, [on.electionId])).risk_acknowledgment).toBeNull();
+      expect((await one(`select public.consignment_current_elections($1) as e`, [consignmentId])).e.additionalInsurance).toBe(true);
+      expect((await one(`select count(*)::int as n from public.consignment_insurance_elections where consignment_id = $1`, [consignmentId])).n).toBe(before + 2);
+    } finally {
+      await asRole("");
+    }
+    // The history stays append-only.
+    expect((await errorOf(`update public.consignment_insurance_elections set additional_insurance = true where consignment_id = $1`, [declineId]))?.code).toBe("GC029");
+  });
+
+  it("starts the estimator with insurance on", async () => {
+    expect((await one(`select estimator_insurance_default as d from public.consignment_settings`)).d).toBe(true);
+  });
+
+  it("leaves an edited version 1 draft alone, and can run again safely", async () => {
+    await db.query(`update public.consignment_agreement_versions set body_md = body_md || E'\n\nOwner edit.' where version_number = 1`);
+    await db.exec(SHIPPING_RISK);
+    const v1 = await one(`select body_md from public.consignment_agreement_versions where version_number = 1`);
+    expect(v1.body_md.endsWith("Owner edit.")).toBe(true);
   });
 });

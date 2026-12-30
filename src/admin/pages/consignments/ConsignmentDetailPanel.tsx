@@ -5,7 +5,7 @@ import { Badge } from "../../components/ui/Badge";
 import { ErrorState, Spinner } from "../../components/ui/States";
 import { useToast } from "../../hooks/useToast";
 import { CHANNEL_LABELS, CONSIGNMENT_CHANNELS } from "../../../store/lib/consignmentMath";
-import { ACKNOWLEDGMENTS } from "../../../store/lib/consignmentAgreement";
+import { ACKNOWLEDGMENTS, DECLINE_INSURANCE_ACK } from "../../../store/lib/consignmentAgreement";
 import { CONSIGNMENT_STATUS_LABELS, consignmentAdminApi, type ConsignmentDetail } from "./consignmentAdminApi";
 import { ReceiveCardsPanel } from "./ReceiveCardsPanel";
 import { ConsignmentLotsPanel } from "./ConsignmentLotsPanel";
@@ -53,7 +53,7 @@ export function ConsignmentDetailPanel({ id, onBack, onChanged }: { id: string; 
   if (error) return <ErrorState message={error} onRetry={() => void load()} />;
   if (!data) return <Spinner label="Loading consignment" />;
 
-  const { consignment: c, consignor: p, agreements, signatures, elections, batches = [], lots = [], lotEvents = [] } = data;
+  const { consignment: c, consignor: p, agreements, signatures, elections, insuranceHistory = [], batches = [], lots = [], lotEvents = [] } = data;
   const { sales = [], payouts = [], lotQuantities = [] } = data;
   const canReceive = Boolean(c.signed_at) && ["signed", "inventory_received", "active"].includes(c.status);
   const selling = {
@@ -300,11 +300,20 @@ export function ConsignmentDetailPanel({ id, onBack, onChanged }: { id: string; 
             </div>
             <div>
               <dt>Additional insurance</dt>
-              <dd>{s.additional_insurance ? "Approved (Option A)" : "Declined (Option B)"}</dd>
+              <dd>
+                {s.additional_insurance ? (
+                  "Approved (Option A)"
+                ) : (
+                  <Badge tone="warning">Declined (Option B): consignor accepted the risk</Badge>
+                )}
+              </dd>
             </div>
             <div>
               <dt>Acknowledgments</dt>
-              <dd>All {ACKNOWLEDGMENTS.length} ticked</dd>
+              <dd>
+                All {ACKNOWLEDGMENTS.length} ticked
+                {s.acknowledgments?.[DECLINE_INSURANCE_ACK.key] === true && ", plus the separate confirmation for declining insurance"}
+              </dd>
             </div>
             <div>
               <dt>Fingerprints</dt>
@@ -327,6 +336,21 @@ export function ConsignmentDetailPanel({ id, onBack, onChanged }: { id: string; 
               {CONSIGNMENT_CHANNELS.map((ch) => `${CHANNEL_LABELS[ch]} ${elections.channels[ch] ? "approved" : "declined"}`).join(", ")}; additional
               insurance {elections.additionalInsurance ? "approved" : "declined"}.
             </p>
+          )}
+          {insuranceHistory.length > 1 && (
+            <details className="gg-cs-history">
+              <summary>Insurance changes ({insuranceHistory.length})</summary>
+              <ul>
+                {insuranceHistory.map((e) => (
+                  <li key={e.id}>
+                    {when(e.recorded_at)}: {e.additional_insurance ? "approved" : "declined"} ·{" "}
+                    {e.source === "signature" ? "at signing" : e.source === "consignor_request" ? "by the consignor in their account" : "by staff, at the consignor's request"}
+                    {e.recorded_by ? ` (${e.recorded_by})` : ""}
+                    {e.risk_acknowledgment && <span className="gg-cs-note"> · confirmed: “{e.risk_acknowledgment}”</span>}
+                  </li>
+                ))}
+              </ul>
+            </details>
           )}
         </SectionCard>
       ))}
