@@ -20,6 +20,7 @@ const MIGRATIONS = [
   "20261230120000_consignment_shipping_risk",
   "20261230130000_consignment_inspection_five_days",
   "20261230140000_consignment_consignor_minimums",
+  "20261230150000_consignment_minimum_trigger_grants",
 ].map(read);
 
 // oxlint-disable-next-line typescript/no-explicit-any
