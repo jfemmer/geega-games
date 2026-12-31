@@ -1248,8 +1248,10 @@ export type Database = {
           id: string
           recorded_at: string
           recorded_by: string | null
+          risk_acknowledgment: string | null
           signature_id: string | null
           source: string
+          user_id: string | null
         }
         Insert: {
           additional_insurance: boolean
@@ -1257,8 +1259,10 @@ export type Database = {
           id?: string
           recorded_at?: string
           recorded_by?: string | null
+          risk_acknowledgment?: string | null
           signature_id?: string | null
           source: string
+          user_id?: string | null
         }
         Update: {
           additional_insurance?: boolean
@@ -1266,8 +1270,10 @@ export type Database = {
           id?: string
           recorded_at?: string
           recorded_by?: string | null
+          risk_acknowledgment?: string | null
           signature_id?: string | null
           source?: string
+          user_id?: string | null
         }
         Relationships: []
       }
@@ -1529,6 +1535,10 @@ export type Database = {
           internal_notes: string | null
           language: string
           list_price_cents: number | null
+          estimated_value_cents: number | null
+          min_price_set_at: string | null
+          min_price_set_by: string | null
+          min_price_requested_at: string | null
           min_price_cents: number | null
           oracle_id: string | null
           quantity_accepted: number
@@ -1563,6 +1573,10 @@ export type Database = {
           internal_notes?: string | null
           language?: string
           list_price_cents?: number | null
+          estimated_value_cents?: number | null
+          min_price_set_at?: string | null
+          min_price_set_by?: string | null
+          min_price_requested_at?: string | null
           min_price_cents?: number | null
           oracle_id?: string | null
           quantity_accepted?: number
@@ -1597,6 +1611,10 @@ export type Database = {
           internal_notes?: string | null
           language?: string
           list_price_cents?: number | null
+          estimated_value_cents?: number | null
+          min_price_set_at?: string | null
+          min_price_set_by?: string | null
+          min_price_requested_at?: string | null
           min_price_cents?: number | null
           oracle_id?: string | null
           quantity_accepted?: number
@@ -6674,6 +6692,29 @@ export type Database = {
           p_user_id: string
         }
         Returns: string
+      }
+      consignment_request_minimums: {
+        Args: { p_actor: string; p_consignment_id: string; p_remind: boolean }
+        Returns: Json
+      }
+      consignment_set_min_prices: {
+        Args: {
+          p_consignment_id: string
+          p_email: string
+          p_prices: Json
+          p_user_id: string
+        }
+        Returns: Json
+      }
+      consignment_set_insurance_election: {
+        Args: {
+          p_additional_insurance: boolean
+          p_consignment_id: string
+          p_email: string
+          p_risk_acknowledgment: string | null
+          p_user_id: string
+        }
+        Returns: Json
       }
       consignment_unlist_lot: {
         Args: { p_actor: string; p_lot_id: string; p_quantity: number }

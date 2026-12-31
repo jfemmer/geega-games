@@ -7,7 +7,7 @@ This Consignment Agreement (the "Agreement") is between **[Geega Games legal ent
 In this Agreement:
 
 1. **"Consigned Cards"** means the trading cards you deliver to us under this Agreement that we accept in writing after inspection, as listed on your Consignment Inventory Record.
-2. **"Consignment Inventory Record"** means the itemized list, available in your Geega Games account, showing each accepted card, its condition as we graded it, its quantity, its listed price and any minimum price you approved.
+2. **"Consignment Inventory Record"** means the itemized list, available in your Geega Games account, showing each accepted card, its condition as we graded it, its quantity, our estimated value, its listed price and the minimum price you set.
 3. **"Sales Channel"** means a place where we may offer a Consigned Card for sale: the Geega Games website (geega-games.com), TCGplayer, or eBay.
 4. **"Final Selling Price"** means the price the buyer pays for one individual Consigned Card, after any discount, before sales tax, and not including any shipping charge paid by the buyer.
 5. **"Transaction Expenses"** means the actual costs described in Section 4.3 that are attributable to the sale of a Consigned Card.
@@ -33,13 +33,15 @@ In this Agreement:
 
 If any of these is untrue, we may remove the affected card from sale and return it to you at your expense, and you are responsible for resulting buyer refunds and costs.
 
-**2.4 Shipping cards to us.** You choose how to send cards to us and pay that shipping unless we agree otherwise in writing. Cards are at your risk until our records show we received them. We recommend tracked, insured shipping with cards in sleeves and top-loaders. We will confirm receipt by email.
+**2.4 Shipping cards to us: your choice, your risk.** You choose how to send your cards to us, and you pay for that shipping, including any insurance, unless we agree otherwise in writing. Whether to insure that package is your decision. Until our records show we received the package, the cards in it are entirely at your risk: if the package is lost, stolen, or damaged on the way, Geega Games owes you nothing for it, and those cards never become Consigned Cards. **We strongly recommend a tracked service insured for the full value of the cards, with each card in a sleeve and top-loader inside a rigid package.** Any insurance claim for that package is yours to file with the carrier. We will help where we can, for example by confirming that a package never arrived. If a package arrives damaged, we will photograph it and its contents before inspection and send you the photos. We will confirm receipt by email.
 
-**2.5 Inspection and acceptance.** After receipt, we inspect each card for identity, printing, finish (foil or nonfoil), authenticity and condition. Our condition grading uses the TCGplayer condition guidelines (Near Mint, Lightly Played, Moderately Played, Heavily Played, Damaged). Your descriptions, quantities and grades are not binding on us until we accept them. We may decline any card, including cards below our minimum accepted value of {{min_card_value}} per card, cards we believe are inauthentic, or cards we do not expect to sell. We will list accepted cards on your Consignment Inventory Record and return declined cards to you under Section 7.
+**2.5 Inspection and acceptance.** After receipt, we inspect each card for identity, printing, finish (foil or nonfoil), authenticity and condition. Our condition grading uses the TCGplayer condition guidelines (Near Mint, Lightly Played, Moderately Played, Heavily Played, Damaged). Your descriptions, quantities and grades are not binding on us until we accept them. We may decline any card, including cards below our minimum accepted value of {{min_card_value}} per card, cards we believe are inauthentic, or cards we do not expect to sell. We will post each accepted card to your Consignment Inventory Record with its condition and our estimated value, and return declined cards to you under Section 7.
 
 **2.6 Condition disagreements.** If you disagree with our grading, tell us within 7 days of the Consignment Inventory Record being posted. We will review the card and send photos. If we still disagree, you may have the card returned under Section 7 instead of listing it.
 
 **2.7 Care and custody.** While Consigned Cards are in our possession, we will store them securely and with reasonable care, kept separate in our records from cards we own. Section 8 describes our responsibility for loss or damage while cards are in our possession.
+
+**2.8 Your minimum price.** After we post a card's condition and our estimated value, you set its minimum price in your account: the lowest price, per card, that you'll accept from a buyer. **Your minimum doesn't include fees.** Marketplace fees, payment processing, postage, any insurance and our Commission are deducted from the sale under Section 4, so your Consignor Proceeds from a sale at your minimum will be less than the minimum. Your account shows an estimate of what you'd receive at the minimum you enter. We won't list or sell a card until you set its minimum, and we won't sell it below that minimum (Section 3.5). You may change the minimum for any card that hasn't sold, at any time, in your account; a change applies to sales made after you make it, and if your new minimum is above the card's listed price, we raise the listing to match. Our estimated value is an estimate, not a promise of any price; a minimum well above it may mean a card sells slowly or not at all, and we may suggest a different minimum or return the card under Section 7. If you haven't set a card's minimum within 30 days after we ask, we may return it to you under Section 7.4.
 
 ## 3. Sales channels and pricing
 
@@ -53,7 +55,7 @@ If any of these is untrue, we may remove the affected card from sale and return 
 
 **3.4 Fee changes.** Marketplaces change their fees. When a channel's fees change, we will apply the channel's actual fee on each sale, and we will update the disclosed estimate in your account. If a change increases that channel's fees by more than 1 percentage point or $0.25 per order, we will notify you at least 14 days before listing more of your cards there, and you may withdraw that channel under Section 3.3.
 
-**3.5 Pricing authorization.** You authorize Geega Games to set and adjust the listing price of each Consigned Card using current market data, including TCGplayer Market Price, recent sales and condition. We will not sell a card below any minimum price you approved on your Consignment Inventory Record, unless you approve a lower price in writing. Different channels may show different prices for the same card. We do not guarantee any card will sell, or sell at any price.
+**3.5 Pricing authorization.** You authorize Geega Games to set and adjust the listing price of each Consigned Card using current market data, including TCGplayer Market Price, recent sales and condition. We will not sell a card below the minimum price you set under Section 2.8, unless you approve a lower price in writing. Different channels may show different prices for the same card. We do not guarantee any card will sell, or sell at any price.
 
 **3.6 Listings on outside marketplaces.** Listings on TCGplayer and eBay are created and managed by Geega Games under its own seller accounts. A Consigned Card may be listed on more than one approved channel at once. When it sells on one, we remove it from the others promptly. If a card sells on two channels before removal, we will cancel one sale and the costs of that cancellation are ours, not yours.
 
@@ -72,7 +74,7 @@ The rate is chosen by that one card's Final Selling Price before any deduction. 
 1. the marketplace fee the Sales Channel actually charged;
 2. payment processing fees actually charged, unless the channel's fee already includes processing (eBay does), in which case no separate processing fee is deducted;
 3. outbound postage actually paid to ship the card to the buyer, minus any shipping charge the buyer paid (Section 4.4);
-4. the actual premium for additional shipping insurance, only if you approved additional insurance under Section 5; and
+4. the actual premium for additional shipping insurance, only if you approved additional insurance under Section 5.3; and
 5. any other expense you specifically approve in writing for that sale.
 
 We do not deduct packaging supplies, labor, storage, photography, listing time, or our general overhead. No expense is deducted twice.
@@ -87,37 +89,39 @@ We do not deduct packaging supplies, labor, storage, photography, listing time, 
 
 **4.8 Estimates are not promises.** Any payout estimate or calculator we provide is for information only. Your proceeds are calculated after each sale from that sale's actual expenses and recorded in your account statement. A later change to estimated rates never changes proceeds already calculated.
 
-## 5. Shipping to buyers, insurance, and carrier loss
+## 5. Shipping risk, insurance, and carrier loss
 
-**5.1 How we ship.** For domestic sales we normally ship with {{insurance_service}}, which ordinarily includes insurance up to {{included_coverage}} for eligible shipments. We may use another service when it suits the sale better, such as a bubble mailer with tracking or Priority Mail for higher-value packages. Postage is a Transaction Expense under Section 4.3. On TCGplayer and eBay, the channel's shipping rules may control how a card is shipped.
+**5.1 Shipping risk is yours.** Your cards travel at your risk every time they are shipped: when you send them to us (Section 2.4), when we ship a sold card to its buyer, and when we return cards to you (Section 7.4). Geega Games is not an insurer and does not guarantee any shipment. If a package holding your cards is lost, stolen, or damaged in transit, the only money available to cover the loss is any carrier insurance on that package. Except for the losses we cause ourselves, listed in Section 5.6, any loss that insurance does not pay for is yours, not ours. **For that reason, we strongly recommend insuring every shipment of your cards for their full value.**
 
-**5.2 Your insurance election.** You choose one of these when you sign. Neither is pre-selected.
+**5.2 How we ship.** For domestic sales we normally ship with {{insurance_service}}, which ordinarily includes insurance up to {{included_coverage}} for eligible shipments. We may use another service when it suits the sale better, such as a bubble mailer with tracking or Priority Mail for higher-value packages. Postage is a Transaction Expense under Section 4.3. On TCGplayer and eBay, the channel's shipping rules may control how a card is shipped.
 
-- **Option A: Approve additional insurance.** When a package containing your card is worth more than the coverage included with the shipping service, we will buy additional USPS insurance up to the package's value. The actual premium is a Transaction Expense, allocated under Section 4.5. It reduces your Net Sale Amount, and so your proceeds, by roughly the premium less the Commission on it.
-- **Option B: Decline additional insurance.** We will rely only on any coverage automatically included with the shipping service. If a package is lost or damaged in transit and its value exceeds that coverage, you bear the uncovered loss of your card as described in Section 5.4. This can mean receiving nothing for a card that was sold and lost.
+**5.3 Your insurance election.** For packages we ship to buyers, you choose one of these when you sign. Neither is pre-selected, but we strongly recommend Option A.
 
-Your election applies to every sale until you change it in your account. A change applies only to sales made after you change it.
+- **Option A (recommended): Approve additional insurance.** When a package containing your card is worth more than the coverage included with the shipping service, we will buy additional USPS insurance up to the package's value. Packages worth no more than the included coverage cost nothing extra. The actual premium is a Transaction Expense, allocated under Section 4.5. It reduces your Net Sale Amount, and so your proceeds, by roughly the premium less the Commission on it.
+- **Option B: Decline additional insurance and accept the risk.** We will rely only on the coverage automatically included with the shipping service. If a package is lost or damaged in transit and its value is more than that coverage, you alone bear the entire uncovered loss of your card, as described in Section 5.5. You may receive nothing at all for a card that sold and was lost, and Geega Games will not make up any part of the difference. If you choose Option B, you must also confirm separately that you accept this risk.
 
-**5.3 How insurance is calculated.** Insurance is bought for the whole package based on the total value of all cards in it, not separately for each card. No additional insurance is bought when included coverage already covers the package. The premium is the rate USPS charges when the label is bought, under its published price schedule then in effect, and is allocated across the cards in that package under Section 4.5. Packages worth more than USPS's maximum insurable amount, or ineligible for insurance, are reviewed by us before shipping and we may ship them by a different service. Insurance does not guarantee that a carrier will approve a claim or pay the full amount.
+You may switch between Option A and Option B at any time in your account. Your election applies to every package we ship after you make it, until you switch again. Each switch to Option B requires you to confirm again that you accept the risk.
 
-**5.4 Lost or damaged shipments.** If the carrier loses or damages a package containing your sold card, and the buyer receives a refund:
+**5.4 How insurance is calculated.** Insurance is bought for the whole package based on the total value of all cards in it, not separately for each card. No additional insurance is bought when included coverage already covers the package. The premium is the rate USPS charges when the label is bought, under its published price schedule then in effect, and is allocated across the cards in that package under Section 4.5. Packages worth more than USPS's maximum insurable amount, or ineligible for insurance, are reviewed by us before shipping and we may ship them by a different service. Insurance does not guarantee that a carrier will approve a claim or pay the full amount.
+
+**5.5 Lost or damaged shipments.** If the carrier loses or damages a package containing your sold card, and the buyer receives a refund:
 
 1. the sale is reversed, and no Commission is charged on it;
 2. we file a claim with the carrier for every package where coverage applies, within the carrier's deadlines, and pursue it with reasonable diligence;
 3. any claim payment received for your card, up to its Final Selling Price, is treated as the sale price and settled to you under Section 4, as if the card had sold; and
-4. any loss above the coverage and claim payment received for your card is borne by you, unless Section 5.5 applies.
+4. any loss above the coverage and claim payment received for your card is borne entirely by you, unless Section 5.6 applies.
 
 If the card is damaged but returned to us, we will give you the choice to relist it at its new grade or have it returned to you.
 
-**5.5 Losses Geega Games is responsible for.** Section 5.4 does not apply, and we will pay you the Consignor Proceeds you would have received on the original sale, when the loss or damage results from our own negligence or misconduct, including improper packaging, a wrong address we entered, failing to buy insurance you approved, or failing to file a claim on time. Nothing in this Agreement limits our responsibility for our own negligence, fraud, or willful misconduct.
+**5.6 Losses Geega Games is responsible for.** Sections 5.1 and 5.5 do not apply when a loss or damage in transit results from our own negligence or misconduct, including improper packaging, a wrong address we entered, failing to buy insurance you approved or paid for, or failing to file a claim on time. In that case we will pay you the Consignor Proceeds you would have received on the original sale or, for a card we were returning to you, the amount described in Section 8.1. This is the only exception to Section 5.1. Nothing in this Agreement limits our responsibility for our own negligence, fraud, or willful misconduct.
 
-**5.6 Records.** For each shipment we record the tracking number, carrier, service, declared package value, insurance purchased and its cost, and any claim and its outcome. These records are visible in your account for shipments containing your cards.
+**5.7 Records.** For each shipment we record the tracking number, carrier, service, declared package value, insurance purchased and its cost, and any claim and its outcome. These records are visible in your account for shipments containing your cards.
 
 ## 6. Buyer inspection, payouts, refunds, and chargebacks
 
-**6.1 Buyer inspection period.** Each sold card has a buyer inspection period of {{inspection_days}} calendar days. It starts the calendar day after Delivery and ends at 11:59 p.m. Central Time on the last of those days. For example, with a three-day period, a card delivered on a Monday has an inspection period of Tuesday, Wednesday and Thursday, ending Thursday at 11:59 p.m. Central Time.
+**6.1 Buyer inspection period.** Each sold card has a buyer inspection period of {{inspection_days}} calendar days. It starts the calendar day after Delivery and ends at 11:59 p.m. Central Time on the last of those days. For example, with a five-day period, a card delivered on a Monday has an inspection period of Tuesday through Saturday, ending Saturday at 11:59 p.m. Central Time.
 
-**6.2 When you are paid.** Your Consignor Proceeds for a card become due when all of these are true: the inspection period has ended; the buyer's payment has settled to Geega Games (for TCGplayer and eBay, when the marketplace has released the funds to us); and no unresolved buyer complaint, return request, or dispute is pending for that card. We will initiate payment by the next Business Day after proceeds become due. In the example above, payment would be initiated on Friday.
+**6.2 When you are paid.** Your Consignor Proceeds for a card become due when all of these are true: the inspection period has ended; the buyer's payment has settled to Geega Games (for TCGplayer and eBay, when the marketplace has released the funds to us); and no unresolved buyer complaint, return request, or dispute is pending for that card. We will initiate payment by the next Business Day after proceeds become due. In the example above, payment would be initiated on the following Monday, the next Business Day.
 
 **6.3 How you are paid.** We pay by the method you choose in your account from the methods we offer: {{payout_methods}}. We may combine several cards' proceeds into one payment. Each payment comes with a statement listing every card, its Final Selling Price, each Transaction Expense, the Commission, and the proceeds. A payment is complete only when the payment provider confirms it was sent. You are responsible for giving us accurate payment details. If a payment fails or is returned, we will contact you and resend it once corrected.
 
@@ -135,7 +139,7 @@ If the card is damaged but returned to us, we will give you the choice to relist
 
 ## 7. Term, termination, and return of unsold cards
 
-**7.1 Initial term.** The initial consignment term is {{initial_term_days}} calendar days, starting on the date we first post accepted cards to your Consignment Inventory Record. Cards from later shipments under this Agreement share the same term. Your account shows the start and expiration dates.
+**7.1 Initial term.** The initial consignment term is {{initial_term_days}} calendar days, starting on the date we first list your accepted cards for sale. Cards from later shipments under this Agreement share the same term. Your account shows the start and expiration dates.
 
 **7.2 Month-to-month after the initial term.** When the initial term ends, this Agreement continues month to month on the same terms until either of us ends it.
 
@@ -145,8 +149,8 @@ If the card is damaged but returned to us, we will give you the choice to relist
 
 1. we remove the cards from every Sales Channel within 2 Business Days;
 2. any card already sold, or committed to a sale awaiting shipment, delivery or the end of its inspection period, stays committed to that sale and is settled under Section 6; it is not returned;
-3. we send you the return shipping cost, and you pay it before we ship, unless the return is because we ended the Agreement without cause, in which case we pay it;
-4. we ship the cards by a tracked service, insured for their value unless you tell us in writing not to; and
+3. we send you the return shipping cost, including insurance for the cards' value unless you decline it, and you pay it before we ship, unless the return is because we ended the Agreement without cause, in which case we pay it;
+4. we ship the cards by a tracked service, insured for their value unless you tell us in writing not to insure them. Returned cards travel at your risk under Section 5.1: if you decline return insurance, any loss or damage in transit is entirely yours, except as stated in Section 5.6. We strongly recommend insuring returns; and
 5. we confirm the shipment and tracking by email.
 
 Declined cards from Section 2.5 are returned the same way.
@@ -157,7 +161,7 @@ Declined cards from Section 2.5 are returned the same way.
 
 **8.1 Loss or damage in our possession.** If a Consigned Card is lost, stolen or damaged while in our possession (after we receive it and before it is handed to a carrier for a buyer or for return to you), we will pay you, at your choice, the card's then-current TCGplayer Market Price for its graded condition, or the amount you would have received had it sold at its listed price, less any proceeds already paid for it. [Attorney: confirm whether a business insurance policy covers consigned goods and align this section with it.]
 
-**8.2 Limit on our liability.** Except as stated in Sections 5.5 and 8.1, and except for our negligence, fraud, or willful misconduct, our total liability to you for any claim about a Consigned Card is limited to the amount stated in Section 8.1 for that card. Neither of us is liable to the other for indirect, lost-profit or consequential damages. We do not promise that any card will sell, sell by any date, or sell at any price.
+**8.2 Limit on our liability.** Except as stated in Sections 5.6 and 8.1, and except for our negligence, fraud, or willful misconduct, our total liability to you for any claim about a Consigned Card is limited to the amount stated in Section 8.1 for that card. Neither of us is liable to the other for indirect, lost-profit or consequential damages. We do not promise that any card will sell, sell by any date, or sell at any price.
 
 **8.3 Taxes.** We collect and remit any sales tax due on sales we make, as required by the states where buyers are located and by the marketplaces. Sales tax is never part of your proceeds. You are responsible for any income tax on your proceeds. If the law requires us to report payments to you to a tax authority, you agree to provide the information we need, such as a Form W-9, and we may withhold payment until you do. [Attorney/accountant: confirm Form 1099 reporting thresholds that apply to consignment payouts made directly, and by PayPal, Venmo, or Zelle.]
 

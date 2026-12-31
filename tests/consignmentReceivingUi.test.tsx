@@ -7,10 +7,12 @@ import type { LotRecord } from "../src/admin/pages/consignments/consignmentAdmin
 // Admin > Consignments > a consignment > Cards: pasting a CSV adds lines;
 // nothing can be received until the lines are checked and every one matches,
 // and any edit after checking needs a fresh check; inspection sends exactly
-// the grade, count and prices entered, and a partial acceptance needs a
-// reason the consignor will see.
+// the grade, count and estimated value entered (never a minimum: the
+// consignor sets that), and a partial acceptance needs a reason the consignor
+// will see; a card waiting for the consignor's minimum can't be listed or
+// sold, and staff can remind the consignor.
 
-const api = vi.hoisted(() => ({ previewReceive: vi.fn(), receiveCards: vi.fn(), inspectLot: vi.fn() }));
+const api = vi.hoisted(() => ({ previewReceive: vi.fn(), receiveCards: vi.fn(), inspectLot: vi.fn(), requestMinimums: vi.fn() }));
 vi.mock("../src/admin/pages/consignments/consignmentAdminApi", async (orig) => ({
   ...(await orig<typeof import("../src/admin/pages/consignments/consignmentAdminApi")>()),
   consignmentAdminApi: api,
@@ -139,7 +141,10 @@ describe("ConsignmentLotsPanel", () => {
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("Copies accepted"), { target: { value: "2" } });
     fireEvent.change(within(dialog).getByLabelText("Graded condition"), { target: { value: "LP" } });
-    fireEvent.change(within(dialog).getByLabelText("Consignor's minimum ($)"), { target: { value: "1.00" } });
+    // Staff enter what it's worth; the consignor sets the minimum later.
+    expect(within(dialog).queryByLabelText(/consignor.s minimum/i)).toBeNull();
+    expect(within(dialog).getByLabelText("Estimated value per card ($)")).toHaveValue("1.50");
+    fireEvent.change(within(dialog).getByLabelText("Estimated value per card ($)"), { target: { value: "1.75" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Accept" }));
     expect(within(dialog).getByRole("alert")).toHaveTextContent("Say why the other copies aren't accepted");
     expect(api.inspectLot).not.toHaveBeenCalled();
@@ -149,8 +154,55 @@ describe("ConsignmentLotsPanel", () => {
     await waitFor(() => expect(api.inspectLot).toHaveBeenCalledTimes(1));
     expect(api.inspectLot.mock.calls[0]).toEqual([
       "lot1",
-      { step: "accept", quantityAccepted: 2, condition: "LP", finish: "nonfoil", listPriceCents: 150, minPriceCents: 100, reason: "One was a proxy", allowBelowMinimum: false },
+      { step: "accept", quantityAccepted: 2, condition: "LP", finish: "nonfoil", estimatedValueCents: 175, reason: "One was a proxy", allowBelowMinimum: false },
     ]);
     await waitFor(() => expect(changed).toHaveBeenCalled());
+  });
+
+  const accepted: LotRecord = {
+    ...lot,
+    status: "accepted",
+    condition: "LP",
+    quantity_accepted: 3,
+    estimated_value_cents: 175,
+    list_price_cents: 175,
+    min_price_requested_at: "2026-12-30T22:00:00Z",
+  };
+  const selling = {
+    quantities: [{ lot_id: "lot1", accepted: 3, on_sale: 0, pending: 0, sold: 0, unlisted: 3 }],
+    onSiteByLot: {},
+    approved: { website: true, tcgplayer: true, ebay: false },
+    canSell: true,
+  };
+
+  it("holds a card until the consignor sets a minimum, and reminds them", async () => {
+    const changed = vi.fn();
+    api.requestMinimums.mockResolvedValue({ asked: 1, emailed: true });
+    render(
+      <ToastProvider>
+        <ConsignmentLotsPanel consignmentId="c1" batches={[batch]} lots={[accepted]} events={[]} onChanged={changed} selling={selling} />
+      </ToastProvider>,
+    );
+    expect(screen.getByText("Waiting for minimum")).toBeInTheDocument();
+    expect(screen.getByText("no minimum yet")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "List on website" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Record a sale" })).toBeNull();
+    expect(screen.getByText(/1 card is waiting for the consignor's minimum price/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remind consignor" }));
+    await waitFor(() => expect(api.requestMinimums).toHaveBeenCalledWith("c1"));
+    await waitFor(() => expect(changed).toHaveBeenCalled());
+  });
+
+  it("can be listed or sold once the consignor's minimum is set", () => {
+    const priced = { ...accepted, min_price_cents: 150, min_price_set_at: "2026-12-31T10:00:00Z", min_price_set_by: "pat@x.com" };
+    render(
+      <ToastProvider>
+        <ConsignmentLotsPanel consignmentId="c1" batches={[batch]} lots={[priced]} events={[]} onChanged={vi.fn()} selling={selling} />
+      </ToastProvider>,
+    );
+    expect(screen.queryByText("Waiting for minimum")).toBeNull();
+    expect(screen.getByText("consignor's min $1.50")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "List on website" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Record a sale" })).toBeEnabled();
   });
 });

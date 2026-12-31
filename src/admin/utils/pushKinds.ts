@@ -29,6 +29,7 @@ export const STAFF_PUSH_KINDS = [
     label: "Price alerts",
     hint: "Once a day: cards in your inventory, and Magic cards overall, whose market price jumped.",
   },
+  { value: "consignment", label: "Consignments", hint: "A consignor sets or changes minimum prices, so their cards can be listed." },
 ] as const;
 
 export type StaffPushKind = (typeof STAFF_PUSH_KINDS)[number]["value"];

@@ -8,12 +8,16 @@ import { logoUrl, siteUrl } from "./assets.js";
 import { sendTrackedEmail } from "./emailService.js";
 import { buildSignedAgreementPdf } from "./consignmentPdf.js";
 import {
+  ConsignmentInsuranceChanged,
   ConsignmentInvite,
   ConsignmentSigned,
+  consignmentInsuranceChangedText,
   consignmentInviteText,
   consignmentSignedText,
+  type ConsignmentInsuranceChangedData,
 } from "./emails/ConsignmentEmails.js";
-import { consignmentLabel, renderAgreement, type AgreementTerms } from "../../src/store/lib/consignmentAgreement.js";
+import { DECLINE_INSURANCE_ACK, consignmentLabel, renderAgreement, type AgreementTerms } from "../../src/store/lib/consignmentAgreement.js";
+import { formatCents } from "../../src/store/lib/money.js";
 import { parseEstimatorConfig } from "../../src/store/lib/consignmentConfig.js";
 import type { ConsignmentChannel } from "../../src/store/lib/consignmentMath.js";
 
@@ -241,6 +245,7 @@ export async function finalizeSignedCopy(admin: Admin, signatureId: string, opts
       userAgent: s.user_agent,
       channels: s.channels as Record<ConsignmentChannel, boolean>,
       additionalInsurance: s.additional_insurance,
+      acknowledgments: (s.acknowledgments ?? {}) as Record<string, boolean>,
     });
     pdfSha256 = createHash("sha256").update(bytes).digest("hex");
     const path = `${s.consignment_id}/${s.agreement_id}.pdf`;
@@ -283,6 +288,53 @@ export async function finalizeSignedCopy(admin: Admin, signatureId: string, opts
   const emailed = sent.status === "sent" || sent.status === "deduped";
   if (emailed && !s.emailed_at) await admin.from("consignment_signatures").update({ emailed_at: new Date().toISOString() }).eq("id", s.id);
   return { pdfSha256: pdfSha256!, emailed };
+}
+
+// ---------------------------------------------------------------- insurance changes
+
+/**
+ * Email the consignor a record of switching their insurance election in
+ * their account. Returns whether it went out. The included coverage comes
+ * from the terms they signed.
+ */
+export async function sendInsuranceChangeEmail(
+  admin: Admin,
+  change: { consignmentId: string; to: string; additionalInsurance: boolean; recordedAt: string },
+): Promise<boolean> {
+  const { data: c } = await admin.from("consignments").select("consignment_number, consignor_id").eq("id", change.consignmentId).single();
+  if (!c) return false;
+  const [{ data: p }, { data: a }] = await Promise.all([
+    admin.from("consignors").select("legal_name").eq("id", c.consignor_id).single(),
+    admin.from("consignment_agreements").select("terms_snapshot").eq("consignment_id", change.consignmentId).eq("status", "signed").maybeSingle(),
+  ]);
+  const insurance = (a?.terms_snapshot as { insurance?: { service?: string; includedCoverageCents?: number } } | null)?.insurance;
+  const label = consignmentLabel(c.consignment_number);
+  const data: ConsignmentInsuranceChangedData = {
+    siteUrl: siteUrl(),
+    logoUrl: logoUrl(),
+    supportEmail: ServerEnv.replyTo(),
+    consignorName: p?.legal_name ?? "",
+    consignmentLabel: label,
+    additionalInsurance: change.additionalInsurance,
+    changedAt: new Date(change.recordedAt).toLocaleString("en-US", { timeZone: "America/Chicago", dateStyle: "long", timeStyle: "short" }),
+    service: insurance?.service || "the shipping service",
+    includedCoverage: typeof insurance?.includedCoverageCents === "number" ? formatCents(insurance.includedCoverageCents) : "the included amount",
+    riskAcknowledgment: DECLINE_INSURANCE_ACK.label,
+    accountUrl: `${siteUrl()}/account/consignments`,
+  };
+  const sent = await sendTrackedEmail({
+    emailType: "consignment_insurance_changed",
+    idempotencyKey: `consignment-insurance-${change.consignmentId}-${change.recordedAt}`,
+    to: change.to,
+    from: ServerEnv.fromOrders(),
+    replyTo: ServerEnv.replyTo(),
+    subject: change.additionalInsurance
+      ? `Shipping insurance is on for ${label} — Geega Games`
+      : `You declined shipping insurance for ${label} — Geega Games`,
+    react: React.createElement(ConsignmentInsuranceChanged, data),
+    text: consignmentInsuranceChangedText(data),
+  });
+  return sent.status === "sent" || sent.status === "deduped";
 }
 
 /** A five-minute download link for a signed PDF. */

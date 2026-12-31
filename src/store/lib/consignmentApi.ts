@@ -8,7 +8,7 @@
 import { useEffect, useState } from "react";
 import { isSupabaseConfigured, supabase } from "../../supabase";
 import { parseEstimatorConfig, type EstimatorConfig } from "./consignmentConfig";
-import type { AgreementTerms, AcknowledgmentKey, ChannelAnswers } from "./consignmentAgreement";
+import type { AgreementTerms, ChannelAnswers, SigningAckKey } from "./consignmentAgreement";
 import type { ConsignmentChannel } from "./consignmentMath";
 
 export { parseEstimatorConfig, type EstimatorConfig } from "./consignmentConfig";
@@ -120,7 +120,7 @@ export function loadInvite(token: string): Promise<InviteView> {
 export interface SignInput {
   t: string;
   agreementSha256: string;
-  acknowledgments: Partial<Record<AcknowledgmentKey, boolean>>;
+  acknowledgments: Partial<Record<SigningAckKey, boolean>>;
   channels: ChannelAnswers;
   additionalInsurance: boolean | null;
   legalName: string;
@@ -129,6 +129,36 @@ export interface SignInput {
 
 export function signAgreement(input: SignInput): Promise<{ ok: true; agreementId: string; pdfReady: boolean }> {
   return call({ method: "POST", body: { action: "sign", ...input } });
+}
+
+/**
+ * Switch a signed consignment between Option A (insure packages over the
+ * included coverage) and Option B (decline). Declining needs acceptRisk.
+ */
+export function setInsuranceElection(input: {
+  consignmentId: string;
+  additionalInsurance: boolean;
+  acceptRisk: boolean;
+}): Promise<{ ok: true; changed: boolean; additionalInsurance: boolean; emailed: boolean }> {
+  return call({ method: "POST", body: { action: "insurance", ...input } });
+}
+
+export interface MinPriceUpdate {
+  lotId: string;
+  cardName: string;
+  minPriceCents: number;
+  previousMinPriceCents: number | null;
+  /** Set when the list price (and any listing) rose to meet the new minimum. */
+  listPriceRaisedTo: number | null;
+  listed: boolean;
+}
+
+/** Set or change minimum prices (per card, before fees) for cards of one consignment. */
+export function setMinPrices(input: {
+  consignmentId: string;
+  prices: { lotId: string; minPriceCents: number }[];
+}): Promise<{ ok: true; updated: MinPriceUpdate[]; stillWaiting: number }> {
+  return call({ method: "POST", body: { action: "minimums", ...input } });
 }
 
 /** Open the signed PDF (a short-lived link) in a new tab. */
@@ -224,7 +254,14 @@ export interface MyConsignedCard {
   condition: string | null;
   /** Only once accepted. */
   listPriceCents: number | null;
+  /** Per copy: what we estimated at inspection. Only once accepted. */
+  estimatedValueCents?: number | null;
+  /** Per copy: the consignor's minimum, before fees and commission. */
   minPriceCents: number | null;
+  /** When the consignor set (or last changed) the minimum. */
+  minPriceSetAt?: string | null;
+  /** Accepted and waiting for the consignor's minimum: it can't be listed until then. */
+  needsMinimum?: boolean;
   rejectionReason: string | null;
   receivedAt: string | null;
 }

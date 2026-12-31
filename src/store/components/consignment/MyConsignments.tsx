@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link } from "../../lib/router";
 import { CHANNEL_LABELS, CONSIGNMENT_CHANNELS, type ConsignmentChannel } from "../../lib/consignmentMath";
 import { consignmentLabel, describeChannelFees } from "../../lib/consignmentAgreement";
@@ -6,6 +6,7 @@ import { formatBps } from "../../lib/consignmentMath";
 import { formatCents } from "../../lib/money";
 import {
   loadMyConsignments,
+  setInsuranceElection,
   signedAgreementUrl,
   useEstimatorConfig,
   type MyAgreement,
@@ -13,11 +14,19 @@ import {
   type MyConsignment,
   type MyConsignmentPayout,
   type MyConsignmentSale,
+  type MinPriceUpdate,
 } from "../../lib/consignmentApi";
 import { PayoutEstimator } from "./PayoutEstimator";
+import { InsuranceOptions } from "./ShippingInsuranceChoice";
+import { MinimumPrices } from "./MinimumPrices";
+import { insuranceCostExample, type InsuranceCostExample } from "../../lib/consignmentInsurance";
 
 // Account > Consignments: each of the consignor's consignments with its
-// status, the channels and insurance choice in force, the terms they signed,
+// status, the channels and insurance choice in force (with a switch between
+// Option A and Option B: insurance is recommended, and declining needs its
+// own risk confirmation), the minimum price for each accepted card (set once
+// we've graded it and estimated its value; fees not included), the terms
+// they signed,
 // their signed agreement (PDF), and the payout estimator limited to the
 // channels they approved. Only their own consignments are ever loaded
 // (my_consignments()), including the cards we received and how each line's
@@ -122,12 +131,15 @@ function YourCards({ cards }: { cards: MyConsignedCard[] }) {
                   {decided && card.status !== "rejected"
                     ? `${card.quantityAccepted} of ${card.quantitySubmitted ?? card.quantityAccepted} accepted${card.condition ? `, graded ${card.condition}` : ""}`
                     : `${card.quantitySubmitted ?? "?"} received${card.declaredCondition ? `, described as ${card.declaredCondition}` : ""}`}
-                  {decided && card.listPriceCents != null ? ` · list ${formatCents(card.listPriceCents)}` : ""}
+                  {decided && card.estimatedValueCents != null ? ` · estimated ${formatCents(card.estimatedValueCents)} each` : ""}
+                  {card.status === "listed" && card.listPriceCents != null ? ` · listed at ${formatCents(card.listPriceCents)}` : ""}
                   {decided && card.minPriceCents != null ? ` · your minimum ${formatCents(card.minPriceCents)}` : ""}
                 </span>
                 {decided && card.rejectionReason && <span className="gg-myconsign__reason">{card.status === "rejected" ? "Why: " : "Note: "}{card.rejectionReason}</span>}
               </div>
-              <span className={`gg-myconsign__cardstatus gg-myconsign__cardstatus--${card.status}`}>{CARD_STATUS[card.status] ?? card.status}</span>
+              <span className={`gg-myconsign__cardstatus gg-myconsign__cardstatus--${card.needsMinimum ? "needs-minimum" : card.status}`}>
+                {card.needsMinimum ? "Set your minimum" : (CARD_STATUS[card.status] ?? card.status)}
+              </span>
             </li>
           );
         })}
@@ -264,6 +276,107 @@ function YourSales({ sales, payouts }: { sales: MyConsignmentSale[]; payouts: My
   );
 }
 
+function InsuranceSetting({
+  consignmentId,
+  current,
+  service,
+  includedCoverageCents,
+  example,
+  onSaved,
+}: {
+  consignmentId: string;
+  current: boolean | null;
+  service: string;
+  includedCoverageCents: number;
+  example: InsuranceCostExample | null;
+  onSaved: (additionalInsurance: boolean) => void;
+}) {
+  const ids = useId();
+  const [open, setOpen] = useState(false);
+  const [choice, setChoice] = useState<boolean | null>(current);
+  const [accepted, setAccepted] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const covered = formatCents(includedCoverageCents);
+
+  async function save(next: boolean, acceptRisk: boolean) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await setInsuranceElection({ consignmentId, additionalInsurance: next, acceptRisk });
+      onSaved(res.additionalInsurance);
+      setChoice(res.additionalInsurance);
+      setAccepted(false);
+      setOpen(false);
+      const done = !res.changed
+        ? "That's already your choice."
+        : res.additionalInsurance
+          ? "Insurance is on for every package we ship from now on."
+          : "Saved. You've declined additional insurance for packages we ship from now on.";
+      setMessage({ ok: true, text: res.changed && res.emailed ? `${done} We've emailed you a confirmation.` : done });
+    } catch (e) {
+      setMessage({ ok: false, text: e instanceof Error ? e.message : "Could not save your choice. Try again." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const canSave = choice !== null && choice !== current && (choice || accepted);
+  return (
+    <section className="gg-myconsign__ins" aria-labelledby={`${ids}-title`}>
+      <h3 id={`${ids}-title`}>Shipping insurance</h3>
+      {current === false ? (
+        <div className="gg-consign__risk gg-consign__risk--warn" role="note">
+          <p>
+            <strong>You've declined additional insurance.</strong> If a package with your cards worth more than {covered} is lost or damaged,
+            you lose everything above that. We strongly recommend turning it on.
+          </p>
+          <button type="button" className="gg-btn gg-btn-sm" disabled={busy} onClick={() => void save(true, false)}>
+            {busy ? "Saving…" : "Turn on insurance"}
+          </button>
+        </div>
+      ) : current === true ? (
+        <p className="gg-myconsign__insok">
+          Additional insurance is on (recommended). Packages worth more than {covered} are insured for their full value.
+        </p>
+      ) : null}
+      {message && (
+        <p className={`gg-alert ${message.ok ? "gg-alert-ok" : "gg-alert-error"}`} role={message.ok ? "status" : "alert"}>
+          {message.text}
+        </p>
+      )}
+      <details className="gg-myconsign__terms" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+        <summary>Change my insurance choice</summary>
+        <div className="gg-myconsign__insform">
+          <InsuranceOptions
+            name={`${ids}-ins`}
+            value={choice}
+            onChange={(v) => {
+              setChoice(v);
+              if (v) setAccepted(false);
+            }}
+            declineAccepted={accepted}
+            onDeclineAccepted={setAccepted}
+            service={service}
+            includedCoverageCents={includedCoverageCents}
+            example={example}
+            disabled={busy}
+          />
+          <p className="gg-consign__hint">A change applies to packages we ship after you make it. We'll email you a confirmation.</p>
+          <button
+            type="button"
+            className="gg-btn"
+            disabled={busy || !canSave}
+            onClick={() => choice !== null && void save(choice, choice === false && accepted)}
+          >
+            {busy ? "Saving…" : "Save my choice"}
+          </button>
+        </div>
+      </details>
+    </section>
+  );
+}
+
 function ConsignmentCard({ c }: { c: MyConsignment }) {
   const signed = c.agreements.find((a) => a.status === "signed") ?? null;
   const pending = c.agreements.find((a) => a.status === "pending") ?? null;
@@ -271,6 +384,23 @@ function ConsignmentCard({ c }: { c: MyConsignment }) {
   const approved = CONSIGNMENT_CHANNELS.filter((ch) => c.elections.channels[ch] === true);
   const config = useEstimatorConfig();
   const [showEstimator, setShowEstimator] = useState(false);
+  const [insurance, setInsurance] = useState<boolean | null>(c.elections.additionalInsurance);
+  const [cards, setCards] = useState<MyConsignedCard[]>(c.cards ?? []);
+  const applyMinimums = (updates: MinPriceUpdate[]) =>
+    setCards((prev) =>
+      prev.map((card) => {
+        const u = updates.find((x) => x.lotId === card.id);
+        if (!u) return card;
+        return {
+          ...card,
+          minPriceCents: u.minPriceCents,
+          minPriceSetAt: new Date().toISOString(),
+          needsMinimum: false,
+          listPriceCents: u.listPriceRaisedTo ?? card.listPriceCents,
+        };
+      }),
+    );
+  const example = insuranceCostExample(config.status === "ready" ? config.config : null);
 
   return (
     <article className="gg-dash-card gg-myconsign">
@@ -284,6 +414,15 @@ function ConsignmentCard({ c }: { c: MyConsignment }) {
           Your agreement is waiting for you. Open the link in the email we sent (it works until {dateLabel(pending.expiresAt)}). Can't find it?
           Contact us and we'll resend it.
         </p>
+      )}
+
+      {c.status === "signed" && (
+        <div className="gg-consign__risk" role="note">
+          <p>
+            <strong>Next: send us your cards.</strong> Use a tracked service insured for their full value, with each card in a sleeve and
+            top-loader inside a rigid package. Until we receive them, they're at your risk.
+          </p>
+        </div>
       )}
 
       {signed && (
@@ -302,7 +441,7 @@ function ConsignmentCard({ c }: { c: MyConsignment }) {
           </div>
           <div>
             <dt>Additional insurance</dt>
-            <dd>{c.elections.additionalInsurance ? "Approved (Option A)" : "Declined (Option B)"}</dd>
+            <dd>{insurance ? "Approved (Option A, recommended)" : "Declined (Option B): you bear any loss above the included coverage"}</dd>
           </div>
           <div>
             <dt>Term</dt>
@@ -341,6 +480,17 @@ function ConsignmentCard({ c }: { c: MyConsignment }) {
         </details>
       )}
 
+      {signed && terms && c.status !== "closed" && (
+        <InsuranceSetting
+          consignmentId={c.id}
+          current={insurance}
+          service={terms.insurance.service}
+          includedCoverageCents={terms.insurance.includedCoverageCents}
+          example={example}
+          onSaved={setInsurance}
+        />
+      )}
+
       {signed?.hasPdf || signed ? (
         <div className="gg-myconsign__actions">
           {signed && <PdfLink agreement={signed} />}
@@ -348,7 +498,18 @@ function ConsignmentCard({ c }: { c: MyConsignment }) {
         </div>
       ) : null}
 
-      {c.cards && c.cards.length > 0 && <YourCards cards={c.cards} />}
+      {signed && c.status !== "terminated" && c.status !== "closed" && (
+        <MinimumPrices
+          consignmentId={c.id}
+          cards={cards}
+          config={config.status === "ready" ? config.config : null}
+          approved={approved}
+          insured={insurance === true}
+          onSaved={applyMinimums}
+        />
+      )}
+
+      {cards.length > 0 && <YourCards cards={cards} />}
 
       {((c.sales?.length ?? 0) > 0 || (c.payouts?.length ?? 0) > 0) && <YourSales sales={c.sales ?? []} payouts={c.payouts ?? []} />}
 
@@ -359,7 +520,7 @@ function ConsignmentCard({ c }: { c: MyConsignment }) {
           </button>
           {showEstimator &&
             (config.status === "ready" ? (
-              <PayoutEstimator config={config.config} allowedChannels={approved} insuranceElection={c.elections.additionalInsurance} />
+              <PayoutEstimator key={String(insurance)} config={config.config} allowedChannels={approved} insuranceElection={insurance} />
             ) : config.status === "loading" ? (
               <p role="status">Loading…</p>
             ) : (

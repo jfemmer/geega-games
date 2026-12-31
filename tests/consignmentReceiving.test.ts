@@ -61,7 +61,7 @@ describe("parseReceiveCsv", () => {
     expect(r.problems).toEqual([]);
     expect(r.lines).toEqual([
       { scryfallId: null, name: "Sol Ring", setCode: "CMR", collectorNumber: "472", language: null, finish: "nonfoil", condition: "NM", quantity: 2, listPriceCents: 350, minPriceCents: null, notes: null, sourceRow: 2 },
-      { scryfallId: null, name: "Arcane Signet", setCode: "CMR", collectorNumber: "297", language: null, finish: "foil", condition: "LP", quantity: 1, listPriceCents: 400, minPriceCents: 300, notes: "Slight edge wear", sourceRow: 3 },
+      { scryfallId: null, name: "Arcane Signet", setCode: "CMR", collectorNumber: "297", language: null, finish: "foil", condition: "LP", quantity: 1, listPriceCents: 400, minPriceCents: null, notes: "Slight edge wear", sourceRow: 3 },
     ]);
   });
 

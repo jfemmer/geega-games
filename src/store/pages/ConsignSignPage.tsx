@@ -3,15 +3,15 @@ import { Link, useRouter } from "../lib/router";
 import { useSEO } from "../lib/useSEO";
 import { useAuth } from "../lib/AuthContext";
 import { authLinkWithReturn } from "../lib/authRedirect";
-import { formatCents } from "../lib/money";
 import {
   ACKNOWLEDGMENTS,
   CHANNEL_DISCLOSURES,
+  DECLINE_INSURANCE_ACK,
   describeChannelFees,
   emptyAnswers,
   signingProblems,
-  type AcknowledgmentKey,
   type ChannelAnswers,
+  type SigningAckKey,
 } from "../lib/consignmentAgreement";
 import { CHANNEL_LABELS, CONSIGNMENT_CHANNELS } from "../lib/consignmentMath";
 import {
@@ -24,13 +24,18 @@ import {
 } from "../lib/consignmentApi";
 import { AgreementText } from "../components/consignment/AgreementText";
 import { PayoutEstimator } from "../components/consignment/PayoutEstimator";
+import { InsuranceOptions, ShippingRiskNotice } from "../components/consignment/ShippingInsuranceChoice";
+import { insuranceCostExample } from "../lib/consignmentInsurance";
 
 // /consign/sign?t=<secret>: a consignor reviews and signs their consignment
 // agreement. They must be signed in with the email it was sent to. They read
 // the whole agreement, answer Yes or No for each sales channel, choose on
-// additional insurance (nothing is pre-selected), tick each acknowledgment,
-// and type their legal name twice. The server checks all of it again and
-// records the signature against the exact text shown (its SHA-256).
+// additional insurance (nothing is pre-selected, but Option A is marked
+// Recommended and declining needs its own risk confirmation), tick each
+// acknowledgment, and type their legal name twice. The server checks all of
+// it again and records the signature against the exact text shown (its
+// SHA-256). Every shipment is at the consignor's risk (Section 5.1), and the
+// page says so before they choose.
 
 type State =
   | { status: "loading" }
@@ -109,7 +114,7 @@ function SignForm({ token, invite, onDone }: { token: string; invite: Extract<In
   const endRef = useRef<HTMLDivElement>(null);
   const [channels, setChannels] = useState<ChannelAnswers>(emptyAnswers());
   const [insurance, setInsurance] = useState<boolean | null>(null);
-  const [acks, setAcks] = useState<Partial<Record<AcknowledgmentKey, boolean>>>({});
+  const [acks, setAcks] = useState<Partial<Record<SigningAckKey, boolean>>>({});
   const [legalName, setLegalName] = useState("");
   const [typedSignature, setTypedSignature] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -136,6 +141,14 @@ function SignForm({ token, invite, onDone }: { token: string; invite: Extract<In
   }, [reachedEnd]);
 
   const problems = signingProblems({ acknowledgments: acks, channels, additionalInsurance: insurance, legalName, typedSignature });
+  const example = insuranceCostExample(config.status === "ready" ? config.config : null);
+  const declineAccepted = acks[DECLINE_INSURANCE_ACK.key] === true;
+
+  function chooseInsurance(v: boolean) {
+    setInsurance(v);
+    // The risk confirmation is only ever sent with Option B, and is asked again each time it's chosen.
+    if (v) setAcks((prev) => ({ ...prev, [DECLINE_INSURANCE_ACK.key]: false }));
+  }
 
   async function submit() {
     setShowProblems(true);
@@ -146,7 +159,7 @@ function SignForm({ token, invite, onDone }: { token: string; invite: Extract<In
       const res = await signAgreement({
         t: token,
         agreementSha256: invite.agreementSha256,
-        acknowledgments: acks,
+        acknowledgments: insurance === false ? acks : { ...acks, [DECLINE_INSURANCE_ACK.key]: undefined },
         channels,
         additionalInsurance: insurance,
         legalName,
@@ -211,29 +224,27 @@ function SignForm({ token, invite, onDone }: { token: string; invite: Extract<In
 
       <section className="gg-consign__card" aria-labelledby={`${ids}-ins`}>
         <h2 id={`${ids}-ins`} className="gg-consign__step">
-          3. Additional shipping insurance
+          3. Shipping insurance
         </h2>
-        <p>
-          {terms.insurance.service} includes up to {formatCents(terms.insurance.includedCoverageCents)} of insurance. Choose whether we buy more
-          when a package with your cards is worth more than that.
+        <ShippingRiskNotice />
+        <h3 className="gg-consign__sub">When we ship your sold cards</h3>
+        <p className="gg-consign__text">Choose whether we buy insurance for packages with your cards. You can switch any time in your account.</p>
+        <InsuranceOptions
+          name={`${ids}-insurance`}
+          value={insurance}
+          onChange={chooseInsurance}
+          declineAccepted={declineAccepted}
+          onDeclineAccepted={(v) => setAcks((prev) => ({ ...prev, [DECLINE_INSURANCE_ACK.key]: v }))}
+          service={terms.insurance.service}
+          includedCoverageCents={terms.insurance.includedCoverageCents}
+          example={example}
+        />
+        <h3 className="gg-consign__sub">When you send your cards to us</h3>
+        <p className="gg-consign__text">
+          You choose how to ship them and whether to insure that package, and you pay for it. Until we receive it, the cards are at your risk:
+          if the package is lost or damaged on the way, we owe you nothing for it. We strongly recommend a tracked service insured for the
+          cards' full value (Section 2.4).
         </p>
-        <fieldset className="gg-consign__channel">
-          <legend className="gg-pe-sr">Additional insurance</legend>
-          <label className={`gg-consign__option${insurance === true ? " is-on" : ""}`}>
-            <input type="radio" name={`${ids}-insurance`} checked={insurance === true} onChange={() => setInsurance(true)} />
-            <span>
-              <strong>Option A: Approve additional insurance.</strong> We buy USPS insurance up to the package's value. The actual premium is a
-              shipping expense, so it lowers your payout for that sale.
-            </span>
-          </label>
-          <label className={`gg-consign__option${insurance === false ? " is-on" : ""}`}>
-            <input type="radio" name={`${ids}-insurance`} checked={insurance === false} onChange={() => setInsurance(false)} />
-            <span>
-              <strong>Option B: Decline additional insurance.</strong> Only the included coverage applies. If a package worth more is lost or
-              damaged, you bear the loss above that coverage, which could mean no payout for that card.
-            </span>
-          </label>
-        </fieldset>
       </section>
 
       <section className="gg-consign__card" aria-labelledby={`${ids}-est`}>
@@ -298,7 +309,7 @@ function SignForm({ token, invite, onDone }: { token: string; invite: Extract<In
         {approved.length > 0 && insurance !== null && (
           <p className="gg-consign__summary">
             You're approving sales on {approved.map((c) => CHANNEL_LABELS[c]).join(", ")}, and you{" "}
-            {insurance ? "approve" : "decline"} additional insurance.
+            {insurance ? "approve additional insurance" : "decline additional insurance and accept the risk of any loss above the included coverage"}.
           </p>
         )}
         {showProblems && problems.length > 0 && (
@@ -426,7 +437,10 @@ export default function ConsignSignPage() {
         <p className="gg-alert gg-alert-ok" role="status">
           {state.label} is signed. {state.pdfReady ? "We've emailed you a PDF copy." : "Your PDF copy is being prepared; it'll be in your account shortly."}
         </p>
-        <p>Next, send us your cards. We'll confirm when they arrive, inspect them, and post the cards we accept to your account before anything is listed.</p>
+        <p>
+          Next, send us your cards. <strong>Insure the package for the full value of the cards:</strong> until we receive it, they're at your
+          risk. We'll confirm when they arrive, inspect them, and post the cards we accept to your account before anything is listed.
+        </p>
         <div className="gg-consign__auth">
           <PdfButton agreementId={state.agreementId} />
           <Link to="/account/consignments" className="gg-btn gg-btn-ghost">

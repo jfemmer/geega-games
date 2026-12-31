@@ -244,7 +244,7 @@ export function ReceiveCardsPanel({ consignmentId, onReceived, onCancel }: { con
             value={csvText}
             onChange={(e) => setCsvText(e.target.value)}
             placeholder={RECEIVE_CSV_TEMPLATE.split("\n").slice(0, 2).join("\n")}
-            hint="Columns: Name, Set, Collector Number, Finish, Condition, Quantity, List Price, Min Price, Notes. Set and collector number pick the exact printing."
+            hint="Columns: Name, Set, Collector Number, Finish, Condition, Quantity, List Price, Notes. Set and collector number pick the exact printing. The consignor sets their own minimum price after inspection."
           />
           <Button size="sm" disabled={!csvText.trim()} onClick={() => addCsv(csvText)}>
             Add pasted rows
@@ -278,7 +278,6 @@ export function ReceiveCardsPanel({ consignmentId, onReceived, onCancel }: { con
                 <th scope="col">Condition (as described)</th>
                 <th scope="col">Qty</th>
                 <th scope="col">List $</th>
-                <th scope="col">Min $</th>
                 <th scope="col">Notes</th>
                 <th scope="col">
                   <span className="gg-visually-hidden">Remove</span>
@@ -338,9 +337,6 @@ export function ReceiveCardsPanel({ consignmentId, onReceived, onCancel }: { con
                     </td>
                     <td data-label="List $">
                       <input className="gg-input gg-rc-num" inputMode="decimal" aria-label={`List price for ${label}`} value={r.list} onChange={(e) => update(r.key, { list: e.target.value })} />
-                    </td>
-                    <td data-label="Min $">
-                      <input className="gg-input gg-rc-num" inputMode="decimal" aria-label={`Minimum price for ${label}`} value={r.min} onChange={(e) => update(r.key, { min: e.target.value })} />
                     </td>
                     <td data-label="Notes">
                       <input className="gg-input" aria-label={`Notes for ${label}`} maxLength={500} value={r.notes} onChange={(e) => update(r.key, { notes: e.target.value })} />

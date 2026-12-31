@@ -1,6 +1,7 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import {
   ACKNOWLEDGMENTS,
+  DECLINE_INSURANCE_ACK,
   consignmentLabel,
   parseAgreement,
   plainText,
@@ -35,6 +36,8 @@ export interface SignedAgreementPdfInput {
   userAgent: string | null;
   channels: Record<ConsignmentChannel, boolean>;
   additionalInsurance: boolean;
+  /** As recorded with the signature; includes insurance_declined when Option B was chosen. */
+  acknowledgments?: Record<string, boolean>;
 }
 
 // Shared with the partner agreement PDF (partnerAgreementPdf.ts).
@@ -314,11 +317,16 @@ export async function buildSignedAgreementPdf(d: SignedAgreementPdfInput): Promi
   w.text([{ text: "Shipping insurance", bold: true }], { size: 11, gapAfter: 2 });
   w.field(
     "Additional insurance",
-    d.additionalInsurance ? "Approved (Option A): premiums are a shipping expense" : "Declined (Option B): only included coverage applies",
+    d.additionalInsurance
+      ? "Approved (Option A, recommended): premiums are a shipping expense"
+      : "Declined (Option B): only included coverage applies; the signer accepted the risk of any loss above it",
   );
   w.y -= 6;
   w.text([{ text: "Acknowledgments (each ticked by the signer)", bold: true }], { size: 11, gapAfter: 2 });
   for (const a of ACKNOWLEDGMENTS) w.text([{ text: `Yes - ${a.label}`, bold: false }], { size: 9.5, indent: 8, gapAfter: 2 });
+  if (d.acknowledgments?.[DECLINE_INSURANCE_ACK.key] === true) {
+    w.text([{ text: `Yes - ${DECLINE_INSURANCE_ACK.label}`, bold: false }], { size: 9.5, indent: 8, gapAfter: 2 });
+  }
   w.y -= 8;
   w.text([{ text: "Fingerprints", bold: true }], { size: 11, gapAfter: 2 });
   w.field("Agreement text SHA-256", d.agreementSha256);

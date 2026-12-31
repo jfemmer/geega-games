@@ -18,10 +18,13 @@ import {
 import { LotSellingDialog, type SellingAction } from "./LotSellingDialogs";
 
 // The consignment's cards, by the batch they arrived in, and inspection:
-// start, accept (count, grade, finish, list price, the consignor's minimum),
-// reject with a reason the consignor sees, or reopen a decision. Every step
-// is recorded in the line's history. Accepted lines are then sold: listed on
-// the website (when the consignor approved it) or sold on TCGplayer/eBay.
+// start, accept (count, grade, finish and the estimated value the consignor
+// sees), reject with a reason the consignor sees, or reopen a decision. Every
+// step is recorded in the line's history. Once every received card is
+// decided, the consignor is emailed to set a minimum price for each accepted
+// card; a card waits, unlisted, until they do (with a reminder button here).
+// Then it's sold: listed on the website (when the consignor approved it) or
+// sold on TCGplayer/eBay.
 
 const STATUS_TONE: Record<LotStatus, BadgeTone> = {
   submitted: "neutral",
@@ -41,7 +44,17 @@ const EVENT_LABELS: Record<LotEvent["event"], string> = {
   accepted: "Accepted",
   rejected: "Rejected",
   reopened: "Reopened",
+  listed: "Listed",
+  unlisted: "Taken off sale",
+  price_changed: "Price changed",
+  sold: "Sold",
+  sale_cancelled: "Sale cancelled",
+  minimum_requested: "Consignor asked for a minimum",
+  minimum_set: "Consignor set a minimum",
 };
+
+/** Accepted (or listed) and the consignor hasn't set a minimum yet: it can't be listed or sold. */
+const waitingForMinimum = (l: LotRecord) => (l.status === "accepted" || l.status === "listed") && !l.min_price_set_at;
 
 const money = (c: number | null | undefined) => (c == null ? "—" : `$${(c / 100).toFixed(2)}`);
 const centsText = (c: number | null | undefined) => (c == null ? "" : (c / 100).toFixed(2));
@@ -54,8 +67,7 @@ function InspectDialog({ lot, events, onClose, onDone }: { lot: LotRecord; event
   const [qty, setQty] = useState(String(lot.quantity_submitted ?? 1));
   const [condition, setCondition] = useState<CardCondition | "">(lot.declared_condition ?? "");
   const [finish, setFinish] = useState<CardFinish>(lot.finish);
-  const [list, setList] = useState(centsText(lot.list_price_cents ?? lot.market_price_cents));
-  const [min, setMin] = useState(centsText(lot.min_price_cents));
+  const [estimate, setEstimate] = useState(centsText(lot.estimated_value_cents ?? lot.list_price_cents ?? lot.market_price_cents));
   const [reason, setReason] = useState("");
   const [belowMin, setBelowMin] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -71,21 +83,23 @@ function InspectDialog({ lot, events, onClose, onDone }: { lot: LotRecord; event
       if (!reason.trim()) return setError("Say why the card is rejected. The consignor sees this.");
       step = { step: "reject", reason: reason.trim() };
     } else {
-      const listC = dollarsToCents(list);
-      const minC = dollarsToCents(min);
+      const estimateC = dollarsToCents(estimate);
       if (!Number.isInteger(qtyN) || qtyN < 1) return setError("Accept at least 1 copy, or reject the line.");
       if (submitted && qtyN > submitted) return setError(`Only ${submitted} cop${submitted === 1 ? "y was" : "ies were"} received.`);
       if (!condition) return setError("Grade the condition.");
-      if (!listC) return setError("Enter a list price.");
-      if (minC === undefined) return setError("The minimum price isn't a dollar amount.");
-      if (minC != null && minC > listC) return setError("The minimum price is above the list price.");
+      if (!estimateC) return setError("Enter the estimated value per card.");
       if (partial && !reason.trim()) return setError("Say why the other copies aren't accepted. The consignor sees this.");
-      step = { step: "accept", quantityAccepted: qtyN, condition, finish, listPriceCents: listC, minPriceCents: minC, reason: reason.trim() || undefined, allowBelowMinimum: belowMin };
+      step = { step: "accept", quantityAccepted: qtyN, condition, finish, estimatedValueCents: estimateC, reason: reason.trim() || undefined, allowBelowMinimum: belowMin };
     }
     setBusy(true);
     try {
-      await consignmentAdminApi.inspectLot(lot.id, step);
-      toast.success(decision === "accept" ? `Accepted ${qtyN} × ${lot.card_name}.` : `Rejected ${lot.card_name}.`);
+      const res = await consignmentAdminApi.inspectLot(lot.id, step);
+      const asked = res.minimumsRequested ?? 0;
+      toast.success(
+        `${decision === "accept" ? `Accepted ${qtyN} × ${lot.card_name}.` : `Rejected ${lot.card_name}.`}${
+          asked ? ` Emailed the consignor to set minimums for ${asked} card${asked === 1 ? "" : "s"}.` : ""
+        }`,
+      );
       onDone();
     } catch (e) {
       setError(e instanceof Error ? e.message : "That didn't work.");
@@ -169,8 +183,13 @@ function InspectDialog({ lot, events, onClose, onDone }: { lot: LotRecord; event
             </SelectField>
           </div>
           <div className="gg-cs-row">
-            <TextField label="List price ($)" inputMode="decimal" value={list} onChange={(e) => setList(e.target.value)} hint={`Market ${money(lot.market_price_cents)}`} />
-            <TextField label="Consignor's minimum ($)" inputMode="decimal" value={min} onChange={(e) => setMin(e.target.value)} hint="Optional. Never sold below this." />
+            <TextField
+              label="Estimated value per card ($)"
+              inputMode="decimal"
+              value={estimate}
+              onChange={(e) => setEstimate(e.target.value)}
+              hint={`Market ${money(lot.market_price_cents)}. The consignor sees this and then sets their minimum; it's also the starting list price.`}
+            />
           </div>
           <TextArea
             label={partial ? "Why the other copies aren't accepted (the consignor sees this)" : "Note for the consignor (optional)"}
@@ -181,7 +200,7 @@ function InspectDialog({ lot, events, onClose, onDone }: { lot: LotRecord; event
           />
           <label className="gg-cs-check">
             <input type="checkbox" checked={belowMin} onChange={(e) => setBelowMin(e.target.checked)} />
-            Accept even if the list price is below the store's minimum card value
+            Accept even if the estimated value is below the store's minimum card value
           </label>
         </>
       ) : (
@@ -221,12 +240,14 @@ export interface SellingContext {
 }
 
 export function ConsignmentLotsPanel({
+  consignmentId,
   batches,
   lots,
   events,
   onChanged,
   selling,
 }: {
+  consignmentId?: string;
   batches: ReceivingBatch[];
   lots: LotRecord[];
   events: LotEvent[];
@@ -241,6 +262,22 @@ export function ConsignmentLotsPanel({
   const marketplace = !!selling && (selling.approved.tcgplayer || selling.approved.ebay);
 
   const received = lots.filter((l) => l.status === "received");
+  const waiting = lots.filter(waitingForMinimum);
+  const lastAsked = waiting.map((l) => l.min_price_requested_at).filter((d): d is string => !!d).sort().pop() ?? null;
+
+  async function remind() {
+    if (!consignmentId) return;
+    setBusy("remind");
+    try {
+      const r = await consignmentAdminApi.requestMinimums(consignmentId);
+      toast.success(r.emailed ? `Reminded the consignor about ${r.asked} card${r.asked === 1 ? "" : "s"}.` : "Saved, but the email didn't go out. Try again.");
+      await onChanged();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "That didn't work.");
+    } finally {
+      setBusy(null);
+    }
+  }
   const totals = lots.reduce(
     (t, l) => ({ submitted: t.submitted + (l.quantity_submitted ?? 0), accepted: t.accepted + l.quantity_accepted, rejected: t.rejected + l.quantity_rejected }),
     { submitted: 0, accepted: 0, rejected: 0 },
@@ -314,11 +351,21 @@ export function ConsignmentLotsPanel({
       <td data-label="Prices">
         {money(l.list_price_cents)}
         <span className="gg-cs-note">
-          min {money(l.min_price_cents)} · market {money(l.market_price_cents)}
+          est {money(l.estimated_value_cents)} · market {money(l.market_price_cents)}
+        </span>
+        <span className="gg-cs-note">
+          {l.min_price_set_at ? `consignor's min ${money(l.min_price_cents)}` : waitingForMinimum(l) ? "no minimum yet" : `min ${money(l.min_price_cents)}`}
         </span>
       </td>
       <td data-label="Status">
-        <Badge tone={STATUS_TONE[l.status]}>{LOT_STATUS_LABELS[l.status]}</Badge>
+        {waitingForMinimum(l) ? (
+          <Badge tone="warning">Waiting for minimum</Badge>
+        ) : (
+          <Badge tone={STATUS_TONE[l.status]}>{LOT_STATUS_LABELS[l.status]}</Badge>
+        )}
+        {waitingForMinimum(l) && (
+          <span className="gg-cs-note">{l.min_price_requested_at ? `Asked ${when(l.min_price_requested_at)}` : "Asked once every card is inspected"}</span>
+        )}
         {l.rejection_reason && <span className="gg-cs-note">{l.rejection_reason}</span>}
         {qtyByLot.get(l.id) && (
           <span className="gg-cs-note">
@@ -339,7 +386,7 @@ export function ConsignmentLotsPanel({
               Inspect
             </Button>
           )}
-          {selling?.canSell && (l.status === "accepted" || l.status === "listed") && qtyByLot.get(l.id) && (
+          {selling?.canSell && (l.status === "accepted" || l.status === "listed") && !waitingForMinimum(l) && qtyByLot.get(l.id) && (
             <>
               {selling.approved.website && qtyByLot.get(l.id)!.unlisted > 0 && (
                 <Button size="sm" variant="primary" disabled={busy !== null} onClick={() => setSelling({ lot: l, action: "list" })}>
@@ -413,6 +460,20 @@ export function ConsignmentLotsPanel({
           </Button>
         )}
       </div>
+      {waiting.length > 0 && (
+        <div className="gg-btn-row gg-lots-summary" role="status">
+          <span>
+            {waiting.length} card{waiting.length === 1 ? " is" : "s are"} waiting for the consignor's minimum price
+            {lastAsked ? ` (last asked ${when(lastAsked)})` : " (they're asked once every received card is inspected)"}. They can't be listed or sold
+            until then.
+          </span>
+          {consignmentId && (
+            <Button size="sm" loading={busy === "remind"} disabled={busy !== null} onClick={() => void remind()}>
+              {lastAsked ? "Remind consignor" : "Ask consignor now"}
+            </Button>
+          )}
+        </div>
+      )}
       {byBatch.map((b) => {
         const rows = lots.filter((l) => l.batch_id === b.id);
         if (rows.length === 0) return null;

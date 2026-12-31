@@ -129,10 +129,11 @@ describe("price alerts migration", () => {
     ]);
     expect((await one("select kinds from public.staff_apns_devices")).kinds).toEqual(["order", "price_alert"]);
 
-    // A new device defaults to every kind the app offers (the app's list and
-    // the database's agree), and unknown kinds are still refused.
+    // A new device defaults to every kind the app offered at this migration
+    // (later kinds come with their own migrations: 'consignment' with
+    // 20261230140000), and unknown kinds are still refused.
     const fresh = await one("insert into public.staff_push_subscriptions default values returning kinds");
-    expect(fresh.kinds).toEqual(expect.arrayContaining(ALL_STAFF_PUSH_KINDS));
+    expect(fresh.kinds).toEqual(expect.arrayContaining(ALL_STAFF_PUSH_KINDS.filter((k) => k !== "consignment")));
     expect(await errorOf("insert into public.staff_push_subscriptions (kinds) values (array['everything'])")).toMatch(/check/);
     expect(await errorOf("insert into public.staff_apns_devices (kinds) values (array['price_alert'])")).toBeNull();
   });

@@ -2,6 +2,7 @@ import type { StaffContext } from "./adminAuth.js";
 import { logAdminAction } from "./auditLog.js";
 import { getSupabaseAdmin } from "./supabaseAdmin.js";
 import { HttpError } from "./http.js";
+import { askForMinimums } from "./consignmentMinimums.js";
 import {
   CARD_CONDITIONS,
   normalizeCondition,
@@ -155,11 +156,9 @@ export async function resolveLines(admin: Admin, lines: ReceiveLineInput[]): Pro
     if (condition === undefined) problems.push(`Unknown condition "${l.condition}". Use ${CARD_CONDITIONS.join(", ")}.`);
     if (!Number.isInteger(l.quantity) || l.quantity < 1 || l.quantity > 9999) problems.push("Quantity must be a whole number from 1 to 9,999.");
     const list = cents(l.listPriceCents);
-    const min = cents(l.minPriceCents);
     if (list === undefined) problems.push("The list price isn't valid.");
-    if (min === undefined) problems.push("The minimum price isn't valid.");
-    if (typeof list === "number" && typeof min === "number" && min > list) problems.push("The minimum price is above the list price.");
     if (list === 0) problems.push("The list price must be above $0.");
+    // No minimum at receiving: the consignor sets it after inspection (agreement 2.8).
 
     const image = row ? (row.image_uris?.normal ?? row.card_faces?.[0]?.image_uris?.normal ?? null) : null;
     return {
@@ -186,7 +185,7 @@ export async function resolveLines(admin: Admin, lines: ReceiveLineInput[]): Pro
       quantity: l.quantity,
       marketPriceCents: row && finish ? priceFor(row, finish) : null,
       listPriceCents: typeof list === "number" ? list : null,
-      minPriceCents: typeof min === "number" ? min : null,
+      minPriceCents: null,
       notes: l.notes ?? null,
     };
   });
@@ -229,7 +228,8 @@ export async function receiveCards(admin: Admin, staff: StaffContext, body: Reco
     quantity: l.quantity,
     marketPriceCents: l.marketPriceCents,
     listPriceCents: l.listPriceCents,
-    minPriceCents: l.minPriceCents,
+    // The consignor sets their minimum after inspection (agreement 2.8).
+    minPriceCents: null,
     notes: l.notes,
   }));
   const { data: batchId, error } = await admin.rpc("consignment_receive", {
@@ -265,9 +265,10 @@ export async function inspectLot(admin: Admin, staff: StaffContext, body: Record
   if (body.finish != null && body.finish !== "" && !finish) throw new HttpError(400, "Choose a finish.");
   const int = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number.isInteger(v) ? (v as number) : NaN);
   const qty = int(body.quantityAccepted);
-  const list = int(body.listPriceCents);
-  const min = int(body.minPriceCents);
-  if ([qty, list, min].some((n) => Number.isNaN(n))) throw new HttpError(400, "Quantities and prices must be whole numbers.");
+  // The estimated value per copy (also the starting list price). There's no
+  // minimum here: the consignor sets it from their account (agreement 2.8).
+  const list = int(body.estimatedValueCents ?? body.listPriceCents);
+  if ([qty, list].some((n) => Number.isNaN(n))) throw new HttpError(400, "Quantities and prices must be whole numbers.");
   const { data: status, error } = await admin.rpc("consignment_inspect_lot", {
     p_lot_id: lotId,
     p_action: action,
@@ -275,7 +276,7 @@ export async function inspectLot(admin: Admin, staff: StaffContext, body: Record
     p_condition: condition as CardCondition,
     p_finish: finish as never,
     p_list_price_cents: list as number,
-    p_min_price_cents: min as number,
+    p_min_price_cents: null as unknown as number,
     p_reason: str(body.reason, 500) ?? "",
     p_allow_below_minimum: body.allowBelowMinimum === true,
     p_actor: staff.email ?? "staff",
@@ -285,7 +286,39 @@ export async function inspectLot(admin: Admin, staff: StaffContext, body: Record
     action: `consignment.lot.${action}`,
     resourceType: "consignment_lot",
     resourceId: lotId,
-    after: { status, quantityAccepted: qty, condition, finish, listPriceCents: list, minPriceCents: min, reason: str(body.reason, 500) },
+    after: { status, quantityAccepted: qty, condition, finish, estimatedValueCents: list, reason: str(body.reason, 500) },
   });
-  return { status: status as string };
+
+  // Once every received card is decided, ask the consignor for minimums on
+  // the accepted ones. The decision stands even if this hits a snag.
+  let minimumsRequested = 0;
+  if (action === "accept" || action === "reject") {
+    try {
+      const { data: lot } = await admin.from("consignment_lots").select("consignment_id").eq("id", lotId).single();
+      if (lot?.consignment_id) minimumsRequested = (await askForMinimums(admin, lot.consignment_id, staff.email ?? "staff", false)).asked;
+    } catch (e) {
+      console.error("[consignments] asking for minimums failed", lotId, e);
+    }
+  }
+  return { status: status as string, minimumsRequested };
+}
+
+/** Staff's reminder: email the consignor about every card still waiting for a minimum. */
+export async function requestMinimums(admin: Admin, staff: StaffContext, body: Record<string, unknown>) {
+  const consignmentId = typeof body.consignmentId === "string" && UUID.test(body.consignmentId) ? body.consignmentId : null;
+  if (!consignmentId) throw new HttpError(400, "Choose a consignment.");
+  let result;
+  try {
+    result = await askForMinimums(admin, consignmentId, staff.email ?? "staff", true);
+  } catch (e) {
+    throw dbError(e as { code?: string; message?: string }, "Could not send the reminder.");
+  }
+  if (result.asked === 0) throw new HttpError(409, "No cards are waiting for the consignor's minimum.");
+  await logAdminAction(admin, staff, {
+    action: "consignment.minimums.remind",
+    resourceType: "consignment",
+    resourceId: consignmentId,
+    after: { cards: result.asked, emailed: result.emailed },
+  });
+  return { asked: result.asked, emailed: result.emailed };
 }

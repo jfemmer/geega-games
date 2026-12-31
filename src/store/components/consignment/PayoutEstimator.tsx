@@ -30,7 +30,7 @@ export interface PayoutEstimatorProps {
    * every channel (before signing, and in admin).
    */
   allowedChannels?: readonly ConsignmentChannel[];
-  /** The consignor's signed insurance election, when there is one: shown, never changed. */
+  /** The consignor's insurance election in force, when there is one: shown, never changed here. */
   insuranceElection?: boolean | null;
   initialPriceCents?: number;
 }
@@ -199,8 +199,8 @@ export function PayoutEstimator({ config, allowedChannels, insuranceElection, in
           </div>
           {insuranceElection != null && (
             <span className="gg-pe-hint">
-              Your signed election: {insuranceElection ? "additional insurance approved" : "additional insurance declined"}. Changing this here
-              is only for comparison and doesn't change your election.
+              Your current choice: {insuranceElection ? "additional insurance approved" : "additional insurance declined"}. Changing this here
+              is only for comparison; to change your choice, use Shipping insurance above.
             </span>
           )}
         </fieldset>

@@ -9,9 +9,12 @@ import {
   isWellFormedToken,
   maskEmail,
   requireConsignmentCustomer,
+  sendInsuranceChangeEmail,
   signedPdfLink,
 } from "./_lib/consignments.js";
-import { ACKNOWLEDGMENTS, consignmentLabel } from "../src/store/lib/consignmentAgreement.js";
+import { notifyStaffOfMinimums, type MinimumsSet } from "./_lib/consignmentMinimums.js";
+import { ACKNOWLEDGMENTS, DECLINE_INSURANCE_ACK, consignmentLabel } from "../src/store/lib/consignmentAgreement.js";
+import { MAX_MINIMUM_CENTS } from "../src/store/lib/consignmentMinimums.js";
 import { CONSIGNMENT_CHANNELS } from "../src/store/lib/consignmentMath.js";
 
 // Consignors' side of consignment agreements. Every call needs a signed-in
@@ -21,6 +24,14 @@ import { CONSIGNMENT_CHANNELS } from "../src/store/lib/consignmentMath.js";
 //                                     for the invited email's account only
 //   POST { action: "sign", t, ... }   sign it (consignment_sign_agreement),
 //                                     then make, store and email the PDF
+//   POST { action: "insurance",       switch a signed consignment between
+//          consignmentId,             Option A (insure) and Option B (decline,
+//          additionalInsurance,       which needs acceptRisk: true), then
+//          acceptRisk }               email a confirmation of the change
+//   POST { action: "minimums",        set or change minimum prices (per card,
+//          consignmentId,             before fees) for graded cards, then
+//          prices: [{ lotId,          tell staff they can list them
+//          minPriceCents }] }
 //   GET  ?view=pdf&agreement=<id>     a five-minute link to the consignor's
 //                                     own signed PDF
 //
@@ -92,7 +103,9 @@ async function sign(admin: Admin, req: VercelRequest) {
   const a = await agreementForToken(admin, body.t);
 
   const ackIn = (body.acknowledgments ?? {}) as Record<string, unknown>;
-  const acknowledgments = Object.fromEntries(ACKNOWLEDGMENTS.map((x) => [x.key, ackIn[x.key] === true]));
+  const acknowledgments: Record<string, boolean> = Object.fromEntries(ACKNOWLEDGMENTS.map((x) => [x.key, ackIn[x.key] === true]));
+  // Only sent when declining insurance; the database requires it then.
+  if (ackIn[DECLINE_INSURANCE_ACK.key] === true) acknowledgments[DECLINE_INSURANCE_ACK.key] = true;
   const chIn = (body.channels ?? {}) as Record<string, unknown>;
   const channels = Object.fromEntries(CONSIGNMENT_CHANNELS.map((c) => [c, readBool(chIn[c])]));
   const text = (v: unknown) => (typeof v === "string" ? v.slice(0, 200) : "");
@@ -122,6 +135,89 @@ async function sign(admin: Admin, req: VercelRequest) {
     console.error("[consignments] signed copy failed", signatureId, e);
   }
   return { ok: true, agreementId: a.id, pdfReady };
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function setInsurance(admin: Admin, req: VercelRequest) {
+  const ip = getClientIp(req);
+  const limit = checkRateLimit("consignment-insurance", ip, 20, 10 * 60_000);
+  if (!limit.allowed) throw new HttpError(429, "Too many changes. Wait a few minutes, then try again.");
+  const customer = await requireConsignmentCustomer(req, admin);
+  const body = await readJsonBody(req, MAX_BODY);
+  const consignmentId = typeof body.consignmentId === "string" ? body.consignmentId : "";
+  if (!UUID_RE.test(consignmentId)) throw new HttpError(400, "Choose a consignment.");
+  const additionalInsurance = readBool(body.additionalInsurance);
+  if (additionalInsurance === null) throw new HttpError(400, "Choose whether to approve additional shipping insurance.");
+  if (!additionalInsurance && body.acceptRisk !== true) {
+    throw new HttpError(400, "Confirm that you accept the risk of declining additional insurance.");
+  }
+
+  const { data, error } = await admin.rpc("consignment_set_insurance_election", {
+    p_consignment_id: consignmentId,
+    p_user_id: customer.userId,
+    p_email: customer.email,
+    p_additional_insurance: additionalInsurance,
+    // The exact wording the consignor confirmed, from our copy rather than theirs.
+    p_risk_acknowledgment: additionalInsurance ? null : DECLINE_INSURANCE_ACK.label,
+  });
+  if (error || !data) throw consignmentDbError(error, "Could not save your insurance choice. Try again.");
+  const result = data as { changed: boolean; additionalInsurance: boolean; recordedAt?: string };
+
+  // The change stands even if the confirmation email doesn't go out.
+  let emailed = false;
+  if (result.changed) {
+    try {
+      emailed = await sendInsuranceChangeEmail(admin, {
+        consignmentId,
+        to: customer.email,
+        additionalInsurance: result.additionalInsurance,
+        recordedAt: result.recordedAt ?? new Date().toISOString(),
+      });
+    } catch (e) {
+      console.error("[consignments] insurance change email failed", consignmentId, e);
+    }
+  }
+  return { ok: true, changed: result.changed, additionalInsurance: result.additionalInsurance, emailed };
+}
+
+async function setMinimums(admin: Admin, req: VercelRequest) {
+  const ip = getClientIp(req);
+  const limit = checkRateLimit("consignment-minimums", ip, 30, 10 * 60_000);
+  if (!limit.allowed) throw new HttpError(429, "Too many changes. Wait a few minutes, then try again.");
+  const customer = await requireConsignmentCustomer(req, admin);
+  const body = await readJsonBody(req, 128 * 1024);
+  const consignmentId = typeof body.consignmentId === "string" ? body.consignmentId : "";
+  if (!UUID_RE.test(consignmentId)) throw new HttpError(400, "Choose a consignment.");
+  const raw = Array.isArray(body.prices) ? body.prices : [];
+  if (raw.length === 0 || raw.length > 1000) throw new HttpError(400, "Enter at least one minimum price.");
+  const prices = raw.map((item) => {
+    const r = (item ?? {}) as Record<string, unknown>;
+    const lotId = typeof r.lotId === "string" ? r.lotId : "";
+    const cents = r.minPriceCents;
+    if (!UUID_RE.test(lotId)) throw new HttpError(400, "Choose a card.");
+    if (typeof cents !== "number" || !Number.isInteger(cents) || cents < 1 || cents > MAX_MINIMUM_CENTS) {
+      throw new HttpError(400, "Each minimum must be a dollar amount from $0.01 to $1,000,000.");
+    }
+    return { lotId, minPriceCents: cents };
+  });
+  if (new Set(prices.map((p) => p.lotId)).size !== prices.length) throw new HttpError(400, "Each card can have one minimum.");
+
+  const { data, error } = await admin.rpc("consignment_set_min_prices", {
+    p_consignment_id: consignmentId,
+    p_user_id: customer.userId,
+    p_email: customer.email,
+    p_prices: prices,
+  });
+  if (error || !data) throw consignmentDbError(error, "Could not save your minimum prices. Try again.");
+  const result = data as unknown as MinimumsSet;
+  // Staff hear about it so the cards get listed; the minimums stand either way.
+  try {
+    await notifyStaffOfMinimums(result);
+  } catch (e) {
+    console.error("[consignments] minimums staff notice failed", consignmentId, e);
+  }
+  return { ok: true, updated: result.updated, stillWaiting: result.stillWaiting };
 }
 
 async function pdfLink(admin: Admin, req: VercelRequest) {
@@ -158,6 +254,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       throw new HttpError(400, "Unknown view.");
     }
     const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    if (body.action === "insurance") return sendJson(res, 200, await setInsurance(admin, req));
+    if (body.action === "minimums") return sendJson(res, 200, await setMinimums(admin, req));
     if (body.action !== undefined && body.action !== "sign") throw new HttpError(400, "Unknown action.");
     return sendJson(res, 200, await sign(admin, req));
   } catch (err) {
