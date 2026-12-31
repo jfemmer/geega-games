@@ -203,9 +203,9 @@ export function LotSellingDialog({
         <TextField label="Price per card ($)" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} hint="Before shipping and tax" />
       </div>
       <div className="gg-cs-row">
+        <TextField label="Postage after buyer's shipping ($)" inputMode="decimal" value={postage} onChange={(e) => setPostage(e.target.value)} hint="Label cost, including signature confirmation, minus what the buyer paid, not below 0" />
         <TextField label="Marketplace fee ($)" inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} />
         <TextField label="Payment processing ($)" inputMode="decimal" value={processing} onChange={(e) => setProcessing(e.target.value)} hint="0 on eBay (included in its fee)" />
-        <TextField label="Postage after buyer's shipping ($)" inputMode="decimal" value={postage} onChange={(e) => setPostage(e.target.value)} hint="Label cost minus what the buyer paid, not below 0" />
       </div>
       <TextArea label="Notes (internal)" rows={2} maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} />
       <ErrorLine error={error} />

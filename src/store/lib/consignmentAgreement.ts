@@ -25,7 +25,8 @@ export const ACKNOWLEDGMENTS = [
   },
   {
     key: "deductions",
-    label: "I understand marketplace fees, payment processing, postage and any insurance I approve are deducted before the commission (Section 4.3).",
+    label:
+      "I understand that each sale pays shipping costs first (postage and any insurance I approve), then selling fees (marketplace and payment processing), and only then Geega Games' commission (Section 4.2).",
   },
   {
     key: "shipping_liability",

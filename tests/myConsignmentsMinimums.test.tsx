@@ -110,7 +110,7 @@ describe("Account > Consignments: minimum prices", () => {
     rows.value = [consignment([card({})])];
     render(<MyConsignments />);
     const section = (await screen.findByRole("heading", { name: "Set your minimum prices" })).closest("section")!;
-    expect(section).toHaveTextContent("Fees aren't included: marketplace fees, payment processing, postage, any insurance and our commission come out of the sale");
+    expect(section).toHaveTextContent("Fees aren't included: shipping comes out of the sale first, then selling fees, then our commission, so you'll receive less than your minimum. We won't list a card until you set its minimum.");
     expect(section).toHaveTextContent("We've graded your card. Set the lowest price you'll accept from a buyer, per card.");
     expect(section).toHaveTextContent("ConditionLightly Played (you described it as Near Mint)");
     expect(section).toHaveTextContent("Our estimated value$2.25 per card");
@@ -120,7 +120,7 @@ describe("Account > Consignments: minimum prices", () => {
     fireEvent.change(input, { target: { value: "20" } });
     const p = payoutAt(2000);
     expect(within(section).getByText(/If it sells for \$20\.00, you'd receive about/)).toHaveTextContent(
-      `${formatCents(p.low)}–${formatCents(p.high)}, depending on where it sells, after fees, postage and our commission.`,
+      `${formatCents(p.low)}–${formatCents(p.high)}, depending on where it sells, after shipping, fees and our commission.`,
     );
     expect(within(section).getByText(/above our estimate, so it may take longer to sell/)).toBeInTheDocument();
 
@@ -135,7 +135,7 @@ describe("Account > Consignments: minimum prices", () => {
     rows.value = [consignment([card({ cardName: "Plains", estimatedValueCents: 10, listPriceCents: 10 })])];
     render(<MyConsignments />);
     fireEvent.change(await screen.findByLabelText("Your minimum per card for Plains"), { target: { value: "0.10" } });
-    expect(screen.getByText(/fees and postage would use up the sale, so you'd receive nothing for it/)).toBeInTheDocument();
+    expect(screen.getByText(/shipping and fees would use up the sale, so you'd receive nothing for it/)).toBeInTheDocument();
   });
 
   it("checks each amount before saving, then saves and shows the minimum", async () => {

@@ -54,18 +54,6 @@ function Breakdown({ e, config }: { e: Estimate; config: EstimatorConfig }) {
             <Money cents={e.finalPriceCents} />
           </td>
         </tr>
-        {e.channel !== "website" && (
-          <tr>
-            <th scope="row">Estimated {CHANNEL_LABELS[e.channel]} fees</th>
-            <td>
-              <Money cents={e.marketplaceFeeCents} negative />
-            </td>
-          </tr>
-        )}
-        <tr>
-          <th scope="row">Estimated payment processing</th>
-          <td>{processingIncluded ? <span className="gg-pe-muted">Included in {CHANNEL_LABELS[e.channel]}'s fee</span> : <Money cents={e.processingFeeCents} negative />}</td>
-        </tr>
         <tr>
           <th scope="row">
             Estimated USPS postage
@@ -84,6 +72,18 @@ function Breakdown({ e, config }: { e: Estimate; config: EstimatorConfig }) {
           <td>
             <Money cents={e.insuranceCents} negative />
           </td>
+        </tr>
+        {e.channel !== "website" && (
+          <tr>
+            <th scope="row">Estimated {CHANNEL_LABELS[e.channel]} fees</th>
+            <td>
+              <Money cents={e.marketplaceFeeCents} negative />
+            </td>
+          </tr>
+        )}
+        <tr>
+          <th scope="row">Estimated payment processing</th>
+          <td>{processingIncluded ? <span className="gg-pe-muted">Included in {CHANNEL_LABELS[e.channel]}'s fee</span> : <Money cents={e.processingFeeCents} negative />}</td>
         </tr>
         <tr className="gg-pe-subtotal">
           <th scope="row">Estimated Net Sale Amount</th>
@@ -316,16 +316,16 @@ export function PayoutEstimator({ config, allowedChannels, insuranceElection, in
               </thead>
               <tbody>
                 <tr>
+                  <th scope="row">Postage and insurance</th>
+                  {byChannel.map((e) => <td key={e.channel}>{formatCents(e.netPostageCents + e.insuranceCents)}</td>)}
+                </tr>
+                <tr>
                   <th scope="row">Marketplace fees</th>
                   {byChannel.map((e) => <td key={e.channel}>{formatCents(e.marketplaceFeeCents)}</td>)}
                 </tr>
                 <tr>
                   <th scope="row">Processing</th>
                   {byChannel.map((e) => <td key={e.channel}>{formatCents(e.processingFeeCents)}</td>)}
-                </tr>
-                <tr>
-                  <th scope="row">Postage and insurance</th>
-                  {byChannel.map((e) => <td key={e.channel}>{formatCents(e.netPostageCents + e.insuranceCents)}</td>)}
                 </tr>
                 <tr>
                   <th scope="row">Commission</th>
