@@ -48,10 +48,11 @@ function saleState(s: SaleRecord, now: number): { label: string; tone: BadgeTone
 }
 
 const EXPENSE_FIELDS: { key: keyof SettlementExpenses; label: string }[] = [
-  { key: "marketplaceFeeCents", label: "Marketplace fee" },
-  { key: "processingFeeCents", label: "Payment processing" },
+  // Agreement 4.2's order: shipping costs, then selling fees, then commission.
   { key: "postageCents", label: "Postage (after buyer's shipping)" },
   { key: "insuranceCents", label: "Additional insurance" },
+  { key: "marketplaceFeeCents", label: "Marketplace fee" },
+  { key: "processingFeeCents", label: "Payment processing" },
   { key: "otherExpenseCents", label: "Other approved expense" },
 ];
 

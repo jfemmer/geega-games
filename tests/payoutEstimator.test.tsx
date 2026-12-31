@@ -110,6 +110,29 @@ describe("PayoutEstimator", () => {
     expect(screen.getByText(/Geega Games commission \(10%\)/)).toBeInTheDocument();
   });
 
+  it("lists shipping costs first, then selling fees, then the commission (agreement 4.2)", () => {
+    render(<PayoutEstimator config={config} />);
+    fireEvent.click(screen.getByLabelText("eBay"));
+    const breakdown = screen.getByRole("table", { name: "Estimated breakdown for eBay" });
+    const rows = within(breakdown).getAllByRole("rowheader").map((th) => th.textContent ?? "");
+    const at = (re: RegExp) => rows.findIndex((r) => re.test(r));
+    expect(at(/^Estimated card selling price/)).toBe(0);
+    expect(at(/USPS postage/)).toBeLessThan(at(/additional USPS insurance/));
+    expect(at(/additional USPS insurance/)).toBeLessThan(at(/eBay fees/));
+    expect(at(/eBay fees/)).toBeLessThan(at(/payment processing/));
+    expect(at(/payment processing/)).toBeLessThan(at(/Net Sale Amount/));
+    expect(at(/Net Sale Amount/)).toBeLessThan(at(/commission/));
+    // The channel comparison reads in the same order.
+    const compare = screen.getByRole("heading", { name: "Compare sales channels" }).closest("section")!;
+    expect(within(compare).getAllByRole("rowheader").map((th) => th.textContent)).toEqual([
+      "Postage and insurance",
+      "Marketplace fees",
+      "Processing",
+      "Commission",
+      "Estimated payout",
+    ]);
+  });
+
   it("adds the insurance premium when switched on, and compares both", () => {
     render(<PayoutEstimator config={config} />);
     const insurance = screen.getByRole("group", { name: "Additional shipping insurance" });

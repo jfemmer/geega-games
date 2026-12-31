@@ -12,6 +12,9 @@ import { STANDINS, UPSERT } from "./helpers/tradeDbStandins";
 // Shipping risk (20261230120000_consignment_shipping_risk.sql): declining
 // insurance needs its own risk confirmation, at signing and when switching
 // in the account, and version 1's draft text carries the revised wording.
+// Deduction order (20261230160000_consignment_deduction_order.sql): the v1
+// draft says shipping costs come out first, then selling fees, then the
+// Commission, and replaces only the exact 20261230120000 text.
 
 const MIGRATIONS = [
   "../supabase/migrations/20261024170000_trades.sql",
@@ -24,8 +27,13 @@ const MIGRATIONS = [
   "../supabase/migrations/20261028150000_consignment_agreements.sql",
   "../supabase/migrations/20261230120000_consignment_shipping_risk.sql",
   "../supabase/migrations/20261230130000_consignment_inspection_five_days.sql",
+  "../supabase/migrations/20261230160000_consignment_deduction_order.sql",
 ].map((path) => readFileSync(new URL(path, import.meta.url), "utf8"));
-const SHIPPING_RISK = MIGRATIONS[MIGRATIONS.length - 2];
+const SHIPPING_RISK = MIGRATIONS[8];
+const DEDUCTION_ORDER = MIGRATIONS[10];
+// The v1 text 20261230120000 wrote, which production holds (with CRLF line
+// endings, as the migration tool sends them).
+const SHIPPING_RISK_BODY = /set body_md = \$agreement\$([\s\S]*?)\$agreement\$/.exec(SHIPPING_RISK)![1];
 const V1_DOC = readFileSync(new URL("../docs/consignment-agreement-v1.md", import.meta.url), "utf8");
 
 // oxlint-disable-next-line typescript/no-explicit-any
@@ -116,6 +124,24 @@ describe("agreement versions", () => {
     expect(v1.body_md).toBe(V1_DOC.replace(/\n+$/, ""));
     expect(v1.body_md).toContain("**5.1 Shipping risk is yours.**");
     expect(v1.change_summary).toMatch(/shipping risk is the consignor's/);
+  });
+
+  it("deducts shipping costs first, then selling fees, then the Commission", async () => {
+    const v1 = await one(`select body_md, body_sha256, change_summary from public.consignment_agreement_versions where version_number = 1`);
+    expect(v1.body_md).toContain("**4.2 The order of deductions.**");
+    expect(v1.body_md).toMatch(/1\. shipping costs \(Section 4\.3, items 1 and 2\);\n2\. selling fees \(Section 4\.3, items 3 to 5\); and then\n3\. our Commission\./);
+    expect(v1.body_md).toContain("such as signature confirmation");
+    expect(v1.body_md).toContain("a promoted-listing fee you choose to opt into");
+    expect(v1.body_sha256).toBe(sha(v1.body_md));
+    expect(v1.change_summary).toMatch(/shipping costs first, then selling fees, then the Commission/);
+  });
+
+  it("updates the production draft, which has CRLF line endings", async () => {
+    const id = (await one(`select id from public.consignment_agreement_versions where version_number = 1`)).id;
+    await db.query(`update public.consignment_agreement_versions set body_md = $1 where id = $2`, [SHIPPING_RISK_BODY.replace(/\n/g, "\r\n"), id]);
+    expect((await one(`select body_md from public.consignment_agreement_versions where id = $1`, [id])).body_md).toContain("\r\n");
+    await db.exec(DEDUCTION_ORDER);
+    expect((await one(`select body_md from public.consignment_agreement_versions where id = $1`, [id])).body_md).toBe(V1_DOC.replace(/\n+$/, ""));
   });
 
   it("can't be sent until published", async () => {
@@ -369,6 +395,7 @@ describe("shipping insurance", () => {
   it("leaves an edited version 1 draft alone, and can run again safely", async () => {
     await db.query(`update public.consignment_agreement_versions set body_md = body_md || E'\n\nOwner edit.' where version_number = 1`);
     await db.exec(SHIPPING_RISK);
+    await db.exec(DEDUCTION_ORDER);
     const v1 = await one(`select body_md from public.consignment_agreement_versions where version_number = 1`);
     expect(v1.body_md.endsWith("Owner edit.")).toBe(true);
   });

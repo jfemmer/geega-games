@@ -1,7 +1,7 @@
 // A consignor's minimum price for a card, in plain terms: what they'd
 // actually receive if it sells at that minimum (fees not included in the
-// minimum: marketplace fees, processing, postage, any insurance and our
-// commission all come out of it), and a word of warning when the minimum is
+// minimum: shipping costs, then selling fees, then our commission all come
+// out of it, in that order), and a word of warning when the minimum is
 // above our estimate or too low to leave them anything. Used by the minimum
 // price form in Account > Consignments.
 //

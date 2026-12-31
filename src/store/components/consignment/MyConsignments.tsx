@@ -202,18 +202,6 @@ function YourSales({ sales, payouts }: { sales: MyConsignmentSale[]; payouts: My
                         <dt>Final selling price</dt>
                         <dd>{formatCents(s.grossCents)}</dd>
                       </div>
-                      {s.settlement.marketplaceFeeCents > 0 && (
-                        <div>
-                          <dt>Marketplace fee</dt>
-                          <dd>−{formatCents(s.settlement.marketplaceFeeCents)}</dd>
-                        </div>
-                      )}
-                      {s.settlement.processingFeeCents > 0 && (
-                        <div>
-                          <dt>Payment processing</dt>
-                          <dd>−{formatCents(s.settlement.processingFeeCents)}</dd>
-                        </div>
-                      )}
                       {s.settlement.postageCents > 0 && (
                         <div>
                           <dt>Postage (after the buyer's shipping)</dt>
@@ -224,6 +212,18 @@ function YourSales({ sales, payouts }: { sales: MyConsignmentSale[]; payouts: My
                         <div>
                           <dt>Shipping insurance</dt>
                           <dd>−{formatCents(s.settlement.insuranceCents)}</dd>
+                        </div>
+                      )}
+                      {s.settlement.marketplaceFeeCents > 0 && (
+                        <div>
+                          <dt>Marketplace fee</dt>
+                          <dd>−{formatCents(s.settlement.marketplaceFeeCents)}</dd>
+                        </div>
+                      )}
+                      {s.settlement.processingFeeCents > 0 && (
+                        <div>
+                          <dt>Payment processing</dt>
+                          <dd>−{formatCents(s.settlement.processingFeeCents)}</dd>
                         </div>
                       )}
                       {s.settlement.otherExpenseCents > 0 && (

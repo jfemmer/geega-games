@@ -10,8 +10,8 @@ import { setMinPrices, type MinPriceUpdate, type MyConsignedCard } from "../../l
 // Account > Consignments: the consignor's minimum price for each accepted
 // card. Once we've graded a card and estimated its value, the consignor sees
 // both and sets the lowest price they'll accept from a buyer, per card. The
-// minimum doesn't include fees: marketplace fees, processing, postage, any
-// insurance and our commission come out of the sale, so each entry shows
+// minimum doesn't include fees: shipping costs, then selling fees, then our
+// commission come out of the sale (agreement 4.2), so each entry shows
 // about what they'd receive at that price. Cards wait unlisted until their
 // minimum is set (agreement Section 2.8); set minimums can be changed for
 // unsold cards, and the server raises a listing that's below a new minimum.
@@ -44,12 +44,12 @@ function PayoutLine({
           <strong>
             {payout.lowCents === payout.highCents ? formatCents(payout.lowCents) : `${formatCents(payout.lowCents)}–${formatCents(payout.highCents)}`}
           </strong>
-          {payout.lowCents === payout.highCents ? "" : ", depending on where it sells,"} after fees, postage and our commission. An estimate.
+          {payout.lowCents === payout.highCents ? "" : ", depending on where it sells,"} after shipping, fees and our commission. An estimate.
         </p>
       )}
       {notes.includes("above_estimate") && <p className="gg-mins__note">That's above our estimate, so it may take longer to sell.</p>}
       {notes.includes("nothing_left") && (
-        <p className="gg-mins__note">At {formatCents(minCents)}, fees and postage would use up the sale, so you'd receive nothing for it.</p>
+        <p className="gg-mins__note">At {formatCents(minCents)}, shipping and fees would use up the sale, so you'd receive nothing for it.</p>
       )}
     </>
   );
@@ -131,8 +131,8 @@ export function MinimumPrices({
           {waiting.length === 1
             ? "We've graded your card. Set the lowest price you'll accept from a buyer, per card."
             : `We've graded ${waiting.length} of your cards. For each one, set the lowest price you'll accept from a buyer, per card.`}{" "}
-          <strong>Fees aren't included:</strong> marketplace fees, payment processing, postage, any insurance and
-          our commission come out of the sale, so you'll receive less than your minimum. We won't list a card until you set its minimum.
+          <strong>Fees aren't included:</strong> shipping comes out of the sale first, then selling fees, then
+          our commission, so you'll receive less than your minimum. We won't list a card until you set its minimum.
         </p>
       ) : (
         <p className="gg-mins__intro">

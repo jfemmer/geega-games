@@ -196,7 +196,7 @@ function minimumsLines(d: ConsignmentMinimumsRequestData) {
       ? `${n === 1 ? "One of your cards is" : `${n} of your cards are`} still waiting for a minimum price (${d.consignmentLabel}). We can't list ${n === 1 ? "it" : "them"} until you set ${n === 1 ? "it" : "them"}.`
       : `We've inspected the cards you sent for ${d.consignmentLabel}. Here's how we graded ${n === 1 ? "the card we accepted" : `the ${n} cards we accepted`} and what we estimate ${n === 1 ? "it's" : "each is"} worth.`,
     ask: "Next, set your minimum price for each card in your account: the lowest price you'll accept from a buyer, per card. We'll list each card once its minimum is set.",
-    fees: "Fees aren't included in your minimum. Marketplace fees, payment processing, postage, any insurance and our commission come out of the sale, so you'll receive less than your minimum. Your account shows about how much you'd receive at the price you enter.",
+    fees: "Fees aren't included in your minimum. Shipping comes out of the sale first, then selling fees, then our commission, so you'll receive less than your minimum. Your account shows about how much you'd receive at the price you enter.",
     card: (c: MinimumRequestCard) =>
       `${c.cardName} (${c.printing}) · ${c.quantity} ${c.quantity === 1 ? "card" : "cards"} · ${c.condition} · estimated ${c.estimatedValue ?? "value not available"}${c.estimatedValue ? " each" : ""}`,
   };

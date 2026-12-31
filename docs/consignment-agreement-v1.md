@@ -41,7 +41,7 @@ If any of these is untrue, we may remove the affected card from sale and return 
 
 **2.7 Care and custody.** While Consigned Cards are in our possession, we will store them securely and with reasonable care, kept separate in our records from cards we own. Section 8 describes our responsibility for loss or damage while cards are in our possession.
 
-**2.8 Your minimum price.** After we post a card's condition and our estimated value, you set its minimum price in your account: the lowest price, per card, that you'll accept from a buyer. **Your minimum doesn't include fees.** Marketplace fees, payment processing, postage, any insurance and our Commission are deducted from the sale under Section 4, so your Consignor Proceeds from a sale at your minimum will be less than the minimum. Your account shows an estimate of what you'd receive at the minimum you enter. We won't list or sell a card until you set its minimum, and we won't sell it below that minimum (Section 3.5). You may change the minimum for any card that hasn't sold, at any time, in your account; a change applies to sales made after you make it, and if your new minimum is above the card's listed price, we raise the listing to match. Our estimated value is an estimate, not a promise of any price; a minimum well above it may mean a card sells slowly or not at all, and we may suggest a different minimum or return the card under Section 7. If you haven't set a card's minimum within 30 days after we ask, we may return it to you under Section 7.4.
+**2.8 Your minimum price.** After we post a card's condition and our estimated value, you set its minimum price in your account: the lowest price, per card, that you'll accept from a buyer. **Your minimum doesn't include fees.** Shipping costs, then selling fees, then our Commission are deducted from the sale under Section 4, so your Consignor Proceeds from a sale at your minimum will be less than the minimum. Your account shows an estimate of what you'd receive at the minimum you enter. We won't list or sell a card until you set its minimum, and we won't sell it below that minimum (Section 3.5). You may change the minimum for any card that hasn't sold, at any time, in your account; a change applies to sales made after you make it, and if your new minimum is above the card's listed price, we raise the listing to match. Our estimated value is an estimate, not a promise of any price; a minimum well above it may mean a card sells slowly or not at all, and we may suggest a different minimum or return the card under Section 7. If you haven't set a card's minimum within 30 days after we ask, we may return it to you under Section 7.4.
 
 ## 3. Sales channels and pricing
 
@@ -67,17 +67,23 @@ If any of these is untrue, we may remove the affected card from sale and return 
 
 The rate is chosen by that one card's Final Selling Price before any deduction. Cards in the same order are each assessed on their own price, not the order total. These rates apply for the life of this Agreement and can change only under Section 8.5.
 
-**4.2 The calculation.** For each sold card: Final Selling Price, minus Transaction Expenses (Section 4.3), equals the Net Sale Amount. The Net Sale Amount, minus the Commission (the rate from Section 4.1 times the Net Sale Amount), equals the Consignor Proceeds.
+**4.2 The order of deductions.** For each sold card, we deduct from its Final Selling Price, in this order:
+
+1. shipping costs (Section 4.3, items 1 and 2);
+2. selling fees (Section 4.3, items 3 to 5); and then
+3. our Commission.
+
+What's left is your Consignor Proceeds. In numbers: the Final Selling Price, minus shipping costs and selling fees (together, the Transaction Expenses), equals the Net Sale Amount; the Net Sale Amount, minus the Commission (the rate from Section 4.1 times the Net Sale Amount), equals the Consignor Proceeds. Our Commission is always calculated after shipping costs and selling fees have been paid, never on them.
 
 **4.3 Transaction Expenses.** Only these actual costs may be deducted, and only to the extent attributable to your card:
 
-1. the marketplace fee the Sales Channel actually charged;
-2. payment processing fees actually charged, unless the channel's fee already includes processing (eBay does), in which case no separate processing fee is deducted;
-3. outbound postage actually paid to ship the card to the buyer, minus any shipping charge the buyer paid (Section 4.4);
-4. the actual premium for additional shipping insurance, only if you approved additional insurance under Section 5.3; and
-5. any other expense you specifically approve in writing for that sale.
+1. **Shipping:** outbound postage actually paid to ship the card to the buyer, minus any shipping charge the buyer paid (Section 4.4), including any extra carrier service a Sales Channel requires to protect the sale, such as signature confirmation;
+2. **Shipping:** the actual premium for additional shipping insurance, only if you approved additional insurance under Section 5.3;
+3. **Selling fee:** the marketplace fee the Sales Channel actually charged;
+4. **Selling fee:** payment processing fees actually charged, unless the channel's fee already includes processing (eBay does), in which case no separate processing fee is deducted; and
+5. **Selling fee:** any other expense you specifically approve in writing for that sale, such as a promoted-listing fee you choose to opt into.
 
-We do not deduct packaging supplies, labor, storage, photography, listing time, or our general overhead. No expense is deducted twice.
+We do not deduct packaging supplies, labor, storage, photography, listing time, advertising you haven't approved, or our general overhead. No expense is deducted twice.
 
 **4.4 Buyer-paid shipping.** When a buyer pays a shipping charge, that charge is credited against the postage for that package before postage is allocated to any card. If the buyer's shipping charge exceeds the postage, the excess is not added to your proceeds and is not deducted from them.
 
@@ -85,7 +91,7 @@ We do not deduct packaging supplies, labor, storage, photography, listing time, 
 
 **4.6 Rounding and floor.** All amounts are calculated in U.S. dollars and rounded to the nearest cent, with half-cents rounded up. If Transaction Expenses exceed the Final Selling Price, the Net Sale Amount is zero, no Commission is charged, and you owe us nothing for that sale.
 
-**4.7 Example (website sale, estimate only).** A card sells for $200.00 on the Geega Games website, with $6.00 processing, $5.00 postage and $4.50 additional insurance. Net Sale Amount = $200.00 − $15.50 = $184.50. The card sold above $150.00, so the Commission is 10% × $184.50 = $18.45. Consignor Proceeds = **$166.05**. Your actual proceeds use the actual expenses of the actual sale.
+**4.7 Example (website sale, estimate only).** A card sells for $200.00 on the Geega Games website. First, shipping costs: $5.00 postage and $4.50 additional insurance. Next, selling fees: $6.00 payment processing. Net Sale Amount = $200.00 − $15.50 = $184.50. Then our Commission: the card sold above $150.00, so it's 10% × $184.50 = $18.45. Consignor Proceeds = **$166.05**. Your actual proceeds use the actual expenses of the actual sale.
 
 **4.8 Estimates are not promises.** Any payout estimate or calculator we provide is for information only. Your proceeds are calculated after each sale from that sale's actual expenses and recorded in your account statement. A later change to estimated rates never changes proceeds already calculated.
 

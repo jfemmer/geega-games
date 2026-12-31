@@ -130,4 +130,55 @@ describe("Account > Consignments: shipping insurance", () => {
     await screen.findByRole("heading", { name: "GG-C-1001" });
     expect(screen.queryByRole("heading", { name: "Shipping insurance" })).not.toBeInTheDocument();
   });
+
+  it("shows a sold card's payout in the agreement's order: shipping, then selling fees, then commission", async () => {
+    rows.value = [
+      consignment({
+        insured: true,
+        sales: [
+          {
+            id: "s1",
+            cardName: "Sheoldred, the Apocalypse",
+            setCode: "dmu",
+            collectorNumber: "107",
+            channel: "ebay",
+            quantity: 1,
+            unitPriceCents: 20000,
+            grossCents: 20000,
+            soldAt: "2026-12-10T00:00:00Z",
+            shippedAt: "2026-12-11T00:00:00Z",
+            deliveredAt: "2026-12-14T00:00:00Z",
+            payableAt: "2026-12-19T00:00:00Z",
+            status: "settled",
+            cancelReason: null,
+            settlement: {
+              marketplaceFeeCents: 2700,
+              processingFeeCents: 0,
+              postageCents: 500,
+              insuranceCents: 450,
+              otherExpenseCents: 0,
+              otherExpenseNote: null,
+              netSaleCents: 16350,
+              commissionRateBps: 1000,
+              commissionCents: 1635,
+              payoutCents: 14715,
+              settledAt: "2026-12-21T00:00:00Z",
+            },
+            payoutId: null,
+          },
+        ],
+      }),
+    ];
+    render(<MyConsignments />);
+    const detail = (await screen.findByText("Your payout: $147.15")).closest("details")!;
+    expect([...detail.querySelectorAll("dt")].map((dt) => dt.textContent)).toEqual([
+      "Final selling price",
+      "Postage (after the buyer's shipping)",
+      "Shipping insurance",
+      "Marketplace fee",
+      "Net sale amount",
+      "Commission (10%)",
+      "Your payout",
+    ]);
+  });
 });
