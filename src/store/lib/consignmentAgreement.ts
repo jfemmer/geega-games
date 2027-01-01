@@ -37,7 +37,11 @@ export const ACKNOWLEDGMENTS = [
     key: "inspection",
     label: "I understand I'm paid after the buyer inspection period, which starts the day after delivery (Section 6).",
   },
-  { key: "term", label: "I understand the initial term and that it then continues month to month (Section 7)." },
+  {
+    key: "term",
+    label:
+      "I understand the initial term and that it then continues month to month, and that I can end it or take back unsold cards at any time with no fee, paying the return shipping (Section 7).",
+  },
   { key: "estimates", label: "I understand payout estimates are estimates only; my actual proceeds use each sale's actual expenses." },
 ] as const;
 
@@ -63,6 +67,16 @@ export const CHANNEL_DISCLOSURES: Record<ConsignmentChannel, string> = {
   tcgplayer: "Sales on TCGplayer under Geega Games' seller account. TCGplayer's commission and processing apply.",
   ebay: "Sales on eBay under Geega Games' account. eBay's fee is charged on the total the buyer pays, including shipping and sales tax, and includes processing.",
 };
+
+/**
+ * The consignor's approval when turning a sales channel on from their account
+ * (Section 3.3: their new written approval). The server records this exact
+ * wording with the change, never text sent by the browser.
+ */
+export function channelApprovalText(channel: ConsignmentChannel): string {
+  const name = CHANNEL_LABELS[channel];
+  return `I approve Geega Games selling my consigned cards on ${name}, with ${name}'s fees as shown in my account, from now on (Section 3.3).`;
+}
 
 /** "GG-C-1001" */
 export function consignmentLabel(n: number | string): string {

@@ -34,7 +34,10 @@ const DEDUCTION_ORDER = MIGRATIONS[10];
 // The v1 text 20261230120000 wrote, which production holds (with CRLF line
 // endings, as the migration tool sends them).
 const SHIPPING_RISK_BODY = /set body_md = \$agreement\$([\s\S]*?)\$agreement\$/.exec(SHIPPING_RISK)![1];
-const V1_DOC = readFileSync(new URL("../docs/consignment-agreement-v1.md", import.meta.url), "utf8");
+// The v1 text 20261230160000 wrote. Later migrations revise it again; the
+// newest is checked against docs/consignment-agreement-v1.md in
+// consignmentResignChannelsDb.test.ts.
+const DEDUCTION_ORDER_BODY = /set body_md = \$agreement\$([\s\S]*?)\$agreement\$/.exec(DEDUCTION_ORDER)![1];
 
 // oxlint-disable-next-line typescript/no-explicit-any
 type Row = Record<string, any>;
@@ -119,9 +122,9 @@ describe("agreement versions", () => {
     expect(v1.body_sha256).toBe(sha(v1.body_md));
   });
 
-  it("carries the revised shipping-risk wording, identical to docs/consignment-agreement-v1.md", async () => {
+  it("carries the revised shipping-risk wording, as 20261230160000 wrote it", async () => {
     const v1 = await one(`select body_md, change_summary from public.consignment_agreement_versions where version_number = 1`);
-    expect(v1.body_md).toBe(V1_DOC.replace(/\n+$/, ""));
+    expect(v1.body_md).toBe(DEDUCTION_ORDER_BODY);
     expect(v1.body_md).toContain("**5.1 Shipping risk is yours.**");
     expect(v1.change_summary).toMatch(/shipping risk is the consignor's/);
   });
@@ -141,7 +144,7 @@ describe("agreement versions", () => {
     await db.query(`update public.consignment_agreement_versions set body_md = $1 where id = $2`, [SHIPPING_RISK_BODY.replace(/\n/g, "\r\n"), id]);
     expect((await one(`select body_md from public.consignment_agreement_versions where id = $1`, [id])).body_md).toContain("\r\n");
     await db.exec(DEDUCTION_ORDER);
-    expect((await one(`select body_md from public.consignment_agreement_versions where id = $1`, [id])).body_md).toBe(V1_DOC.replace(/\n+$/, ""));
+    expect((await one(`select body_md from public.consignment_agreement_versions where id = $1`, [id])).body_md).toBe(DEDUCTION_ORDER_BODY);
   });
 
   it("can't be sent until published", async () => {

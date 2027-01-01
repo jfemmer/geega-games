@@ -9,11 +9,13 @@ import {
   isWellFormedToken,
   maskEmail,
   requireConsignmentCustomer,
+  type Customer,
   sendInsuranceChangeEmail,
   signedPdfLink,
 } from "./_lib/consignments.js";
 import { notifyStaffOfMinimums, type MinimumsSet } from "./_lib/consignmentMinimums.js";
-import { ACKNOWLEDGMENTS, DECLINE_INSURANCE_ACK, consignmentLabel } from "../src/store/lib/consignmentAgreement.js";
+import { notifyStaffOfChannelChange, sendChannelChangeEmail, type ChannelChange } from "./_lib/consignmentChannels.js";
+import { ACKNOWLEDGMENTS, DECLINE_INSURANCE_ACK, channelApprovalText, consignmentLabel } from "../src/store/lib/consignmentAgreement.js";
 import { MAX_MINIMUM_CENTS } from "../src/store/lib/consignmentMinimums.js";
 import { CONSIGNMENT_CHANNELS } from "../src/store/lib/consignmentMath.js";
 
@@ -22,12 +24,21 @@ import { CONSIGNMENT_CHANNELS } from "../src/store/lib/consignmentMath.js";
 //
 //   GET  ?view=invite&t=<secret>      the agreement behind an invitation link,
 //                                     for the invited email's account only
-//   POST { action: "sign", t, ... }   sign it (consignment_sign_agreement),
-//                                     then make, store and email the PDF
+//   GET  ?view=invite&a=<id>          the same, opened from the consignor's
+//                                     account (their own consignment only)
+//   POST { action: "sign", t | agreementId, ... }
+//                                     sign it (consignment_sign_agreement),
+//                                     then make, store and email the PDF. An
+//                                     updated agreement (they already signed)
+//                                     says what changed and replaces the old
+//                                     one when signed (Section 8.5)
 //   POST { action: "insurance",       switch a signed consignment between
 //          consignmentId,             Option A (insure) and Option B (decline,
 //          additionalInsurance,       which needs acceptRisk: true), then
 //          acceptRisk }               email a confirmation of the change
+//   POST { action: "channel",         turn a sales channel off (never the
+//          consignmentId, channel,    last one) or back on (approve: true),
+//          on, approve }              then email a record and tell staff
 //   POST { action: "minimums",        set or change minimum prices (per card,
 //          consignmentId,             before fees) for graded cards, then
 //          prices: [{ lotId,          tell staff they can list them
@@ -42,21 +53,53 @@ const MAX_BODY = 16 * 1024;
 
 type Admin = ReturnType<typeof getSupabaseAdmin>;
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const AGREEMENT_COLUMNS = "id, consignment_id, version_id, status, rendered_md, rendered_sha256, terms_snapshot, invited_email, invite_expires_at, signed_at";
+
 async function agreementForToken(admin: Admin, token: unknown) {
   if (!isWellFormedToken(token)) throw new HttpError(404, "That link isn't valid. Use the newest link in your email from Geega Games.");
-  const { data, error } = await admin
-    .from("consignment_agreements")
-    .select("id, consignment_id, version_id, status, rendered_md, rendered_sha256, terms_snapshot, invited_email, invite_expires_at, signed_at")
-    .eq("invite_token_hash", hashInviteToken(token))
-    .maybeSingle();
+  const { data, error } = await admin.from("consignment_agreements").select(AGREEMENT_COLUMNS).eq("invite_token_hash", hashInviteToken(token)).maybeSingle();
   if (error) throw new HttpError(500, "Could not open the agreement.");
   if (!data) throw new HttpError(404, "That link isn't valid. Use the newest link in your email from Geega Games.");
   return data;
 }
 
+/**
+ * An agreement opened from the consignor's account rather than the emailed
+ * link: only for a consignment already tied to this account (so, someone who
+ * has signed before), and someone else's looks the same as none.
+ */
+async function agreementForAccount(admin: Admin, id: unknown, customer: Customer) {
+  const missing = new HttpError(404, "That agreement isn't there. Open the newest one from your account.");
+  if (typeof id !== "string" || !UUID_RE.test(id)) throw missing;
+  const { data, error } = await admin.from("consignment_agreements").select(AGREEMENT_COLUMNS).eq("id", id).maybeSingle();
+  if (error) throw new HttpError(500, "Could not open the agreement.");
+  if (!data) throw missing;
+  const { data: c } = await admin.from("consignments").select("consignor_id").eq("id", data.consignment_id).single();
+  const { data: p } = await admin.from("consignors").select("user_id").eq("id", c!.consignor_id).single();
+  if (!p?.user_id || p.user_id !== customer.userId) throw missing;
+  return data;
+}
+
+function openAgreement(admin: Admin, source: { t?: unknown; a?: unknown }, customer: Customer) {
+  return source.a !== undefined && source.a !== null && source.a !== "" ? agreementForAccount(admin, source.a, customer) : agreementForToken(admin, source.t);
+}
+
+/** The agreement in force for a consignment, if it has been signed. */
+async function agreementInForce(admin: Admin, consignmentId: string) {
+  const { data } = await admin
+    .from("consignment_agreements")
+    .select("id, version_id, signed_at")
+    .eq("consignment_id", consignmentId)
+    .eq("status", "signed")
+    .is("superseded_at", null)
+    .maybeSingle();
+  return data;
+}
+
 async function viewInvite(admin: Admin, req: VercelRequest) {
   const customer = await requireConsignmentCustomer(req, admin);
-  const a = await agreementForToken(admin, req.query.t);
+  const a = await openAgreement(admin, { t: req.query.t, a: req.query.a }, customer);
   if (a.invited_email !== customer.email) {
     throw new HttpError(
       403,
@@ -66,7 +109,7 @@ async function viewInvite(admin: Admin, req: VercelRequest) {
   const { data: c } = await admin.from("consignments").select("consignment_number, consignor_id").eq("id", a.consignment_id).single();
   const { data: p } = await admin.from("consignors").select("legal_name, user_id").eq("id", c!.consignor_id).single();
   if (p?.user_id && p.user_id !== customer.userId) throw new HttpError(403, "This consignment belongs to a different account.");
-  const { data: v } = await admin.from("consignment_agreement_versions").select("version_number, title").eq("id", a.version_id).single();
+  const { data: v } = await admin.from("consignment_agreement_versions").select("version_number, title, change_summary").eq("id", a.version_id).single();
   const label = consignmentLabel(c!.consignment_number);
 
   if (a.status === "void") throw new HttpError(410, "This invitation was replaced or cancelled. Use the newest link Geega Games sent you.");
@@ -76,7 +119,23 @@ async function viewInvite(admin: Admin, req: VercelRequest) {
   if (new Date(a.invite_expires_at).getTime() <= Date.now()) {
     throw new HttpError(410, "This invitation has expired. Ask Geega Games to send you a new one.");
   }
+  // Already signed an earlier agreement: this one is an update (Section 8.5).
+  const inForce = await agreementInForce(admin, a.consignment_id);
+  let revision = null;
+  if (inForce) {
+    const [{ data: signedVersion }, { data: elections }] = await Promise.all([
+      admin.from("consignment_agreement_versions").select("version_number").eq("id", inForce.version_id).maybeSingle(),
+      admin.rpc("consignment_current_elections", { p_consignment_id: a.consignment_id }),
+    ]);
+    revision = {
+      signedVersionNumber: signedVersion?.version_number ?? null,
+      signedAt: inForce.signed_at,
+      changeSummary: v?.change_summary ?? null,
+      current: elections ?? null,
+    };
+  }
   return {
+    revision,
     status: "pending",
     agreementId: a.id,
     consignmentLabel: label,
@@ -100,7 +159,8 @@ async function sign(admin: Admin, req: VercelRequest) {
   if (!limit.allowed) throw new HttpError(429, "Too many tries. Wait a few minutes, then try again.");
   const customer = await requireConsignmentCustomer(req, admin);
   const body = await readJsonBody(req, MAX_BODY);
-  const a = await agreementForToken(admin, body.t);
+  const a = await openAgreement(admin, { t: body.t, a: body.agreementId }, customer);
+  const revision = Boolean(await agreementInForce(admin, a.consignment_id));
 
   const ackIn = (body.acknowledgments ?? {}) as Record<string, unknown>;
   const acknowledgments: Record<string, boolean> = Object.fromEntries(ACKNOWLEDGMENTS.map((x) => [x.key, ackIn[x.key] === true]));
@@ -134,10 +194,8 @@ async function sign(admin: Admin, req: VercelRequest) {
     pdfReady = false;
     console.error("[consignments] signed copy failed", signatureId, e);
   }
-  return { ok: true, agreementId: a.id, pdfReady };
+  return { ok: true, agreementId: a.id, pdfReady, revision };
 }
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function setInsurance(admin: Admin, req: VercelRequest) {
   const ip = getClientIp(req);
@@ -179,6 +237,58 @@ async function setInsurance(admin: Admin, req: VercelRequest) {
     }
   }
   return { ok: true, changed: result.changed, additionalInsurance: result.additionalInsurance, emailed };
+}
+
+async function setChannel(admin: Admin, req: VercelRequest) {
+  const ip = getClientIp(req);
+  const limit = checkRateLimit("consignment-channel", ip, 20, 10 * 60_000);
+  if (!limit.allowed) throw new HttpError(429, "Too many changes. Wait a few minutes, then try again.");
+  const customer = await requireConsignmentCustomer(req, admin);
+  const body = await readJsonBody(req, MAX_BODY);
+  const consignmentId = typeof body.consignmentId === "string" ? body.consignmentId : "";
+  if (!UUID_RE.test(consignmentId)) throw new HttpError(400, "Choose a consignment.");
+  const channel = CONSIGNMENT_CHANNELS.find((c) => c === body.channel);
+  if (!channel) throw new HttpError(400, "Choose a sales channel.");
+  const on = readBool(body.on);
+  if (on === null) throw new HttpError(400, "Choose whether to turn the channel on or off.");
+  if (on && body.approve !== true) throw new HttpError(400, "Confirm that you approve sales there, with its fees.");
+  // Our wording of their approval, never text from the browser.
+  const approval = on ? channelApprovalText(channel) : null;
+
+  const { data, error } = await admin.rpc("consignment_set_channel", {
+    p_consignment_id: consignmentId,
+    p_user_id: customer.userId,
+    p_email: customer.email,
+    p_channel: channel,
+    p_authorized: on,
+    p_approval: approval as string,
+  });
+  if (error || !data) throw consignmentDbError(error, "Could not change that channel. Try again.");
+  const change = data as unknown as ChannelChange;
+
+  // The change stands even if the email or the staff notice doesn't go out.
+  let emailed = false;
+  if (change.changed) {
+    try {
+      emailed = await sendChannelChangeEmail(change, customer.email, approval);
+    } catch (e) {
+      console.error("[consignments] channel change email failed", consignmentId, e);
+    }
+    try {
+      await notifyStaffOfChannelChange(change);
+    } catch (e) {
+      console.error("[consignments] channel change staff notice failed", consignmentId, e);
+    }
+  }
+  return {
+    ok: true,
+    changed: change.changed,
+    channel: change.channel,
+    on: change.authorized,
+    channels: change.channels ?? null,
+    websiteCopiesRemoved: change.websiteCopiesRemoved ?? 0,
+    emailed,
+  };
 }
 
 async function setMinimums(admin: Admin, req: VercelRequest) {
@@ -256,6 +366,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
     if (body.action === "insurance") return sendJson(res, 200, await setInsurance(admin, req));
     if (body.action === "minimums") return sendJson(res, 200, await setMinimums(admin, req));
+    if (body.action === "channel") return sendJson(res, 200, await setChannel(admin, req));
     if (body.action !== undefined && body.action !== "sign") throw new HttpError(400, "Unknown action.");
     return sendJson(res, 200, await sign(admin, req));
   } catch (err) {

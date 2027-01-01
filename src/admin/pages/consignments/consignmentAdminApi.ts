@@ -46,6 +46,7 @@ export interface ConsignorRecord {
 
 export interface AgreementRecord {
   id: string;
+  version_id?: string;
   status: "pending" | "signed" | "void";
   rendered_sha256: string;
   invited_email: string;
@@ -54,9 +55,22 @@ export interface AgreementRecord {
   invited_by: string | null;
   last_emailed_at: string | null;
   signed_at: string | null;
+  /** When a newer signed agreement replaced this one (Section 8.5). */
+  superseded_at?: string | null;
+  superseded_by?: string | null;
   voided_at: string | null;
   void_reason: string | null;
   voided_by: string | null;
+}
+
+export interface ChannelAuthorizationRecord {
+  id: string;
+  channel: ConsignmentChannel;
+  authorized: boolean;
+  source: "signature" | "consignor_request" | "staff_on_consignor_request";
+  note: string | null;
+  recorded_at: string;
+  recorded_by: string | null;
 }
 
 export interface SignatureRecord {
@@ -107,6 +121,10 @@ export interface ConsignmentDetail {
   elections: { channels: Partial<Record<ConsignmentChannel, boolean>>; additionalInsurance: boolean | null } | null;
   /** Every insurance election, newest first (signing, then any switches in the consignor's account). */
   insuranceHistory?: InsuranceElectionRecord[];
+  /** Every channel answer and change, newest first. */
+  channelHistory?: ChannelAuthorizationRecord[];
+  /** Published and retired agreement versions (numbers for the agreements, and the one offered now). */
+  versions?: { id: string; version_number: number; status: "published" | "retired" }[];
   batches: ReceivingBatch[];
   lots: LotRecord[];
   lotEvents: LotEvent[];
@@ -356,7 +374,9 @@ export const consignmentAdminApi = {
   create: (input: NewConsignmentInput) =>
     post<{ consignment: { id: string; label: string } }>({ action: "createConsignment", ...input }).then((r) => r.consignment),
   invite: (consignmentId: string) =>
-    post<{ invitation: { agreementId: string; emailed: boolean; signUrl: string } }>({ action: "sendInvitation", consignmentId }).then((r) => r.invitation),
+    post<{ invitation: { agreementId: string; emailed: boolean; signUrl: string; revision?: boolean } }>({ action: "sendInvitation", consignmentId }).then(
+      (r) => r.invitation,
+    ),
   voidAgreement: (agreementId: string, reason: string) => post<{ ok: true }>({ action: "voidAgreement", agreementId, reason }),
   resendSignedCopy: (signatureId: string) => post<{ copy: { emailed: boolean } }>({ action: "resendSignedCopy", signatureId }).then((r) => r.copy),
   saveDraft: (input: { id?: string; title: string; bodyMd: string; changeSummary?: string }) =>

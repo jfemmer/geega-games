@@ -111,14 +111,32 @@ export type InviteView =
       agreementSha256: string;
       terms: AgreementTerms;
       expiresAt: string;
+      /** Set when they already signed: this is an updated agreement (Section 8.5). */
+      revision: AgreementRevision | null;
     };
 
-export function loadInvite(token: string): Promise<InviteView> {
-  return call<InviteView>({ method: "GET", query: { view: "invite", t: token } });
+export interface AgreementRevision {
+  signedVersionNumber: number | null;
+  signedAt: string;
+  changeSummary: string | null;
+  /** The channels and insurance choice in force now. */
+  current: { channels: Partial<Record<ConsignmentChannel, boolean>>; additionalInsurance: boolean | null } | null;
 }
 
+/** Where an agreement is opened from: the emailed link's secret, or the consignor's account. */
+export type AgreementSource = { t: string } | { agreementId: string };
+
+export function loadInvite(source: AgreementSource): Promise<InviteView> {
+  const query: Record<string, string> = "t" in source ? { view: "invite", t: source.t } : { view: "invite", a: source.agreementId };
+  return call<InviteView>({ method: "GET", query });
+}
+
+/** The signing page for an agreement opened from the account. */
+export const accountSignPath = (agreementId: string) => `${CONSIGN_SIGN_PATH}?a=${encodeURIComponent(agreementId)}`;
+
 export interface SignInput {
-  t: string;
+  t?: string;
+  agreementId?: string;
   agreementSha256: string;
   acknowledgments: Partial<Record<SigningAckKey, boolean>>;
   channels: ChannelAnswers;
@@ -127,7 +145,7 @@ export interface SignInput {
   typedSignature: string;
 }
 
-export function signAgreement(input: SignInput): Promise<{ ok: true; agreementId: string; pdfReady: boolean }> {
+export function signAgreement(input: SignInput): Promise<{ ok: true; agreementId: string; pdfReady: boolean; revision?: boolean }> {
   return call({ method: "POST", body: { action: "sign", ...input } });
 }
 
@@ -141,6 +159,27 @@ export function setInsuranceElection(input: {
   acceptRisk: boolean;
 }): Promise<{ ok: true; changed: boolean; additionalInsurance: boolean; emailed: boolean }> {
   return call({ method: "POST", body: { action: "insurance", ...input } });
+}
+
+/**
+ * Turn a sales channel off (never the last one) or back on. Turning one on
+ * needs approve: true (the consignor ticked the approval, with its fees).
+ */
+export function setChannel(input: {
+  consignmentId: string;
+  channel: ConsignmentChannel;
+  on: boolean;
+  approve: boolean;
+}): Promise<{
+  ok: true;
+  changed: boolean;
+  channel: ConsignmentChannel;
+  on: boolean;
+  channels: Partial<Record<ConsignmentChannel, boolean>> | null;
+  websiteCopiesRemoved: number;
+  emailed: boolean;
+}> {
+  return call({ method: "POST", body: { action: "channel", ...input } });
 }
 
 export interface MinPriceUpdate {
@@ -174,6 +213,10 @@ export interface MyAgreement {
   invitedAt: string;
   expiresAt: string;
   signedAt: string | null;
+  /** When a newer signed agreement replaced this one. */
+  supersededAt?: string | null;
+  /** What changed in this version (shown when an updated agreement is waiting). */
+  changeSummary?: string | null;
   agreementSha256: string;
   hasPdf: boolean;
   pdfSha256: string | null;

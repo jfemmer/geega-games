@@ -8350,6 +8350,31 @@ html {
 .gg-myconsign__insok { margin: 0; color: #1f6b43; font-weight: 600; }
 .gg-myconsign__insform { display: grid; gap: 0.6rem; padding-top: 0.35rem; }
 .gg-myconsign__insform > .gg-btn { justify-self: start; }
+/* Sales channels: one row each, with its switch and an inline confirmation. */
+.gg-myconsign__ch { display: grid; gap: 0.6rem; padding-top: 0.75rem; border-top: 1px solid #ece6f2; }
+.gg-myconsign__ch h3 { margin: 0; font-size: 1.05rem; }
+.gg-myconsign__ch .gg-consign__hint { margin: 0; }
+.gg-myconsign__chlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.gg-myconsign__chrow { display: grid; gap: 0.5rem; padding: 0.6rem 0.75rem; border: 1px solid #ece6f2; border-radius: 10px; background: #fff; }
+.gg-myconsign__chhead { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0.6rem; }
+.gg-myconsign__chname { font-weight: 600; min-width: 0; }
+.gg-myconsign__chstate { font-size: 0.8rem; font-weight: 700; padding: 0.15rem 0.55rem; border-radius: 999px; }
+.gg-myconsign__chstate--on { background: #ecfdf3; color: #1f6b43; }
+.gg-myconsign__chstate--off { background: #f2eff5; color: #5b5463; }
+.gg-myconsign__chhead .gg-btn { min-height: 40px; }
+.gg-myconsign__chconfirm { display: grid; gap: 0.5rem; padding-top: 0.5rem; border-top: 1px dashed #e1d9ea; }
+.gg-myconsign__chconfirm p { margin: 0; }
+/* An agreement waiting for the consignor's signature, with its button. */
+.gg-myconsign__sign { display: grid; gap: 0.5rem; justify-items: start; }
+.gg-myconsign__sign p { margin: 0; }
+.gg-myconsign__sign .gg-btn { text-decoration: none; }
+.gg-myconsign__earlier { list-style: none; padding-left: 0 !important; display: grid; gap: 0.6rem; }
+.gg-myconsign__earlier li { display: grid; gap: 0.35rem; justify-items: start; }
+/* Signing page: an updated agreement, and the choices in force now. */
+.gg-consign__revision { display: grid; gap: 0.5rem; padding: 0.9rem 1rem; border: 1px solid #d9cdf0; border-left: 4px solid #6c3fc5; border-radius: 10px; background: #f7f3fd; }
+.gg-consign__revision h2 { margin: 0; font-size: 1.1rem; }
+.gg-consign__revision p { margin: 0; }
+.gg-consign__current { margin: 0.25rem 0 0; font-size: 0.88rem; font-weight: 600; color: #4b3a6b; }
 .gg-myconsign__estimator { display: grid; gap: 0.75rem; justify-items: start; }
 .gg-myconsign__estimator .gg-pe { width: 100%; }
 .gg-myconsign__cards h3 { margin: 0 0 0.25rem; font-size: 1.05rem; }
@@ -8378,6 +8403,9 @@ html {
 @media (max-width: 560px) {
   .gg-myconsign__facts div { grid-template-columns: 1fr; gap: 0.1rem; }
   .gg-myconsign__insform > .gg-btn { justify-self: stretch; }
+  .gg-myconsign__chconfirm .gg-btn-row { display: grid; gap: 0.5rem; }
+  .gg-myconsign__chconfirm .gg-btn-row .gg-btn { width: 100%; }
+  .gg-myconsign__sign .gg-btn { width: 100%; }
   .gg-myconsign__card { grid-template-columns: 48px 1fr; }
   .gg-myconsign__cardstatus { grid-column: 2; justify-self: start; }
   .gg-myconsign__sale { grid-template-columns: 1fr; }

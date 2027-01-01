@@ -20,6 +20,7 @@ import {
   signAgreement,
   signedAgreementUrl,
   useEstimatorConfig,
+  type AgreementSource,
   type InviteView,
 } from "../lib/consignmentApi";
 import { AgreementText } from "../components/consignment/AgreementText";
@@ -27,8 +28,12 @@ import { PayoutEstimator } from "../components/consignment/PayoutEstimator";
 import { InsuranceOptions, ShippingRiskNotice } from "../components/consignment/ShippingInsuranceChoice";
 import { insuranceCostExample } from "../lib/consignmentInsurance";
 
-// /consign/sign?t=<secret>: a consignor reviews and signs their consignment
-// agreement. They must be signed in with the email it was sent to. They read
+// /consign/sign?t=<secret> (the emailed link) or ?a=<agreement id> (opened
+// from their account): a consignor reviews and signs their consignment
+// agreement. They must be signed in with the email it was sent to. An
+// updated agreement (they signed an earlier one) says what changed, that
+// their current agreement stays in force until they sign, and shows their
+// current choices next to each question. They read
 // the whole agreement, answer Yes or No for each sales channel, choose on
 // additional insurance (nothing is pre-selected, but Option A is marked
 // Recommended and declining needs its own risk confirmation), tick each
@@ -41,7 +46,7 @@ type State =
   | { status: "loading" }
   | { status: "error"; message: string; code: number }
   | { status: "ready"; invite: InviteView }
-  | { status: "done"; label: string; agreementId: string; pdfReady: boolean };
+  | { status: "done"; label: string; agreementId: string; pdfReady: boolean; revision: boolean };
 
 function YesNo({
   name,
@@ -107,12 +112,19 @@ function PdfButton({ agreementId }: { agreementId: string }) {
   );
 }
 
-function SignForm({ token, invite, onDone }: { token: string; invite: Extract<InviteView, { status: "pending" }>; onDone: (s: State) => void }) {
+const longDate = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+
+function SignForm({ source, invite, onDone }: { source: AgreementSource; invite: Extract<InviteView, { status: "pending" }>; onDone: (s: State) => void }) {
   const ids = useId();
   const config = useEstimatorConfig();
   const [reachedEnd, setReachedEnd] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
-  const [channels, setChannels] = useState<ChannelAnswers>(emptyAnswers());
+  // A channel the agreement has no fees for isn't offered: it's a No, not a question.
+  const [channels, setChannels] = useState<ChannelAnswers>(() => {
+    const answers = emptyAnswers();
+    for (const c of CONSIGNMENT_CHANNELS) if (!invite.terms.channels[c]) answers[c] = false;
+    return answers;
+  });
   const [insurance, setInsurance] = useState<boolean | null>(null);
   const [acks, setAcks] = useState<Partial<Record<SigningAckKey, boolean>>>({});
   const [legalName, setLegalName] = useState("");
@@ -157,7 +169,7 @@ function SignForm({ token, invite, onDone }: { token: string; invite: Extract<In
     setSubmitError(null);
     try {
       const res = await signAgreement({
-        t: token,
+        ...source,
         agreementSha256: invite.agreementSha256,
         acknowledgments: insurance === false ? acks : { ...acks, [DECLINE_INSURANCE_ACK.key]: undefined },
         channels,
@@ -165,7 +177,7 @@ function SignForm({ token, invite, onDone }: { token: string; invite: Extract<In
         legalName,
         typedSignature,
       });
-      onDone({ status: "done", label: invite.consignmentLabel, agreementId: res.agreementId, pdfReady: res.pdfReady });
+      onDone({ status: "done", label: invite.consignmentLabel, agreementId: res.agreementId, pdfReady: res.pdfReady, revision: res.revision ?? Boolean(invite.revision) });
       window.scrollTo({ top: 0 });
     } catch (e) {
       setSubmitError(e instanceof Error ? e.message : "Could not record your signature. Try again.");
@@ -175,6 +187,8 @@ function SignForm({ token, invite, onDone }: { token: string; invite: Extract<In
   }
 
   const approved = CONSIGNMENT_CHANNELS.filter((c) => channels[c] === true);
+  const revision = invite.revision;
+  const current = revision?.current ?? null;
 
   return (
     <div className="gg-consign">
@@ -182,12 +196,29 @@ function SignForm({ token, invite, onDone }: { token: string; invite: Extract<In
         <p className="gg-consign__eyebrow">
           {invite.consignmentLabel} · Version {invite.versionNumber}
         </p>
-        <h1>{invite.title}</h1>
+        <h1>{revision ? "Your updated consignment agreement" : invite.title}</h1>
         <p>
           Hi {invite.consignorName.split(" ")[0]}. Please read the whole agreement, make your choices below, and sign. Take your time: this
-          link works until {new Date(invite.expiresAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}.
+          link works until {longDate(invite.expiresAt)}.
         </p>
       </header>
+
+      {revision && (
+        <section className="gg-consign__revision" aria-label="What's changed">
+          <h2>We've updated the agreement</h2>
+          {revision.changeSummary && (
+            <p>
+              <strong>What changed:</strong> {revision.changeSummary}
+            </p>
+          )}
+          <p>
+            Your current agreement{revision.signedVersionNumber ? ` (version ${revision.signedVersionNumber}, signed ${longDate(revision.signedAt)})` : ""}{" "}
+            stays in effect until you sign this one. If you don't sign it, your current agreement continues. Once you sign, this version applies to
+            sales made from then on; sales already made keep their terms (Section 8.5).
+          </p>
+          <p>You'll answer each sales channel and choose on insurance again. Your current choices are shown next to each question.</p>
+        </section>
+      )}
 
       <section className="gg-consign__card" aria-labelledby={`${ids}-agr`}>
         <h2 id={`${ids}-agr`} className="gg-consign__step">
@@ -211,6 +242,7 @@ function SignForm({ token, invite, onDone }: { token: string; invite: Extract<In
             <legend>{CHANNEL_LABELS[c]}</legend>
             <p>{CHANNEL_DISCLOSURES[c]}</p>
             <p className="gg-consign__fees">Fees as of signing: {describeChannelFees(terms.channels[c]!)} Account-specific fees may differ.</p>
+            {current && <p className="gg-consign__current">Right now: {current.channels[c] ? "Yes, approved" : "No, declined"}</p>}
             <YesNo
               name={`${ids}-${c}`}
               value={channels[c]}
@@ -229,6 +261,11 @@ function SignForm({ token, invite, onDone }: { token: string; invite: Extract<In
         <ShippingRiskNotice />
         <h3 className="gg-consign__sub">When we ship your sold cards</h3>
         <p className="gg-consign__text">Choose whether we buy insurance for packages with your cards. You can switch any time in your account.</p>
+        {current && current.additionalInsurance !== null && (
+          <p className="gg-consign__current">
+            Right now: {current.additionalInsurance ? "Option A, additional insurance approved" : "Option B, additional insurance declined"}
+          </p>
+        )}
         <InsuranceOptions
           name={`${ids}-insurance`}
           value={insurance}
@@ -325,7 +362,7 @@ function SignForm({ token, invite, onDone }: { token: string; invite: Extract<In
           </p>
         )}
         <button type="button" className="gg-btn gg-consign__submit" disabled={submitting} onClick={() => void submit()}>
-          {submitting ? "Signing…" : "Sign the agreement"}
+          {submitting ? "Signing…" : revision ? "Sign the updated agreement" : "Sign the agreement"}
         </button>
         <p className="gg-consign__fine">
           Signing records your typed name, choices, the time, your account, IP address and browser with the exact text above. You'll get a
@@ -345,14 +382,17 @@ export default function ConsignSignPage() {
   });
   const { query } = useRouter();
   const token = query.get("t") ?? "";
+  const agreementId = query.get("a") ?? "";
+  const source: AgreementSource | null = token ? { t: token } : agreementId ? { agreementId } : null;
+  const sourceKey = token || agreementId;
   const { user, loading: authLoading } = useAuth();
   const [state, setState] = useState<State>({ status: "loading" });
 
   useEffect(() => {
-    if (authLoading || !user) return;
+    if (authLoading || !user || !sourceKey) return;
     let cancelled = false;
     setState({ status: "loading" });
-    loadInvite(token).then(
+    loadInvite(token ? { t: token } : { agreementId }).then(
       (invite) => !cancelled && setState({ status: "ready", invite }),
       (e: unknown) =>
         !cancelled &&
@@ -365,11 +405,11 @@ export default function ConsignSignPage() {
     return () => {
       cancelled = true;
     };
-  }, [token, user, authLoading]);
+  }, [token, agreementId, sourceKey, user, authLoading]);
 
-  const here = `${CONSIGN_SIGN_PATH}?t=${encodeURIComponent(token)}`;
+  const here = token ? `${CONSIGN_SIGN_PATH}?t=${encodeURIComponent(token)}` : `${CONSIGN_SIGN_PATH}?a=${encodeURIComponent(agreementId)}`;
 
-  if (!token) {
+  if (!source) {
     return (
       <div className="gg-page gg-consign-page">
         <h1>Consignment agreement</h1>
@@ -430,6 +470,28 @@ export default function ConsignSignPage() {
     );
   }
 
+  if (state.status === "done" && state.revision) {
+    return (
+      <div className="gg-page gg-consign-page">
+        <h1>Thanks, your updated agreement is signed</h1>
+        <p className="gg-alert gg-alert-ok" role="status">
+          {state.label}: the updated agreement is now in effect.{" "}
+          {state.pdfReady ? "We've emailed you a PDF copy." : "Your PDF copy is being prepared; it'll be in your account shortly."}
+        </p>
+        <p>
+          It applies to sales made from now on. Sales made before you signed keep the terms they were made under. Your channel answers and insurance
+          choice are the ones you just made, and you can change them any time in your account.
+        </p>
+        <div className="gg-consign__auth">
+          <PdfButton agreementId={state.agreementId} />
+          <Link to="/account/consignments" className="gg-btn gg-btn-ghost">
+            View my consignment
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   if (state.status === "done") {
     return (
       <div className="gg-page gg-consign-page">
@@ -471,7 +533,7 @@ export default function ConsignSignPage() {
 
   return (
     <div className="gg-page gg-consign-page">
-      <SignForm token={token} invite={invite} onDone={setState} />
+      <SignForm source={source} invite={invite} onDone={setState} />
     </div>
   );
 }

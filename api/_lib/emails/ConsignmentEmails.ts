@@ -2,10 +2,11 @@ import * as React from "react";
 import { Button, Heading, Section, Text } from "@react-email/components";
 import { BaseLayout, brand } from "./BaseLayout.js";
 
-// Consignment emails: the invitation to review and sign, the signed copy
-// (with the PDF attached), the record of switching the shipping insurance
-// election in the account, and the request (or reminder) to set minimum
-// prices once cards are graded.
+// Consignment emails: the invitation to review and sign (or to sign an
+// updated agreement), the signed copy (with the PDF attached), the record of
+// switching the shipping insurance election or a sales channel in the
+// account, and the request (or reminder) to set minimum prices once cards
+// are graded.
 
 const h = (type: unknown, props?: Record<string, unknown> | null, ...children: React.ReactNode[]): React.ReactElement =>
   React.createElement(type as React.ElementType, props as Record<string, unknown>, ...children);
@@ -21,17 +22,45 @@ interface Common {
 export type ConsignmentInviteData = Common & {
   signUrl: string;
   expiresOn: string;
+  /** Set when the consignor already signed: this is an updated agreement (Section 8.5). */
+  revision?: { changeSummary: string | null; signedVersion: number | null; newVersion: number | null };
 };
 
 export type ConsignmentSignedData = Common & {
   signedAt: string;
   accountUrl: string;
   pdfSha256: string;
+  /** Set when this signature replaced an earlier agreement. */
+  revision?: boolean;
 };
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || "there";
 
+function revisionLines(r: NonNullable<ConsignmentInviteData["revision"]>, label: string): string[] {
+  return [
+    `We've updated the consignment agreement${r.newVersion ? ` (now version ${r.newVersion})` : ""}. Please review it and sign it for ${label}.`,
+    ...(r.changeSummary ? [`What changed: ${r.changeSummary}`] : []),
+    `Your current agreement${r.signedVersion ? ` (version ${r.signedVersion})` : ""} stays in effect until you sign the new one, and if you don't sign it, your current agreement continues. The new version applies only to sales made after you sign it (Section 8.5). When you sign, you'll answer each sales channel and choose on shipping insurance again.`,
+  ];
+}
+
 export function ConsignmentInvite(d: ConsignmentInviteData) {
+  if (d.revision) {
+    const lines = revisionLines(d.revision, d.consignmentLabel);
+    return h(
+      BaseLayout,
+      { previewText: `An updated consignment agreement for ${d.consignmentLabel} is ready to review`, siteUrl: d.siteUrl, logoUrl: d.logoUrl, supportEmail: d.supportEmail },
+      h(Heading, { key: "h1", style: h1 }, "An updated agreement is ready to sign"),
+      h(Text, { key: "g", style: p }, `Hi ${firstName(d.consignorName)},`),
+      ...lines.map((line, i) => h(Text, { key: `b${i}`, style: p }, line)),
+      h(Section, { key: "cta", style: { margin: "8px 0 16px" } }, h(Button, { href: d.signUrl, style: button }, "Review and sign")),
+      h(
+        Text,
+        { key: "b3", style: small },
+        `Sign in with this email address to open it. The link works until ${d.expiresOn}, and you can also open it from your account.`,
+      ),
+    );
+  }
   return h(
     BaseLayout,
     { previewText: `Your consignment agreement ${d.consignmentLabel} is ready to review`, siteUrl: d.siteUrl, logoUrl: d.logoUrl, supportEmail: d.supportEmail },
@@ -57,6 +86,19 @@ export function ConsignmentInvite(d: ConsignmentInviteData) {
 }
 
 export function consignmentInviteText(d: ConsignmentInviteData): string {
+  if (d.revision) {
+    return [
+      "An updated agreement is ready to sign",
+      "",
+      `Hi ${firstName(d.consignorName)},`,
+      ...revisionLines(d.revision, d.consignmentLabel).flatMap((line) => [line, ""]),
+      `Review and sign: ${d.signUrl}`,
+      "",
+      `Sign in with this email address to open it. The link works until ${d.expiresOn}, and you can also open it from your account.`,
+      "",
+      `Questions? ${d.supportEmail}`,
+    ].join("\n");
+  }
   return [
     "Your consignment agreement is ready",
     "",
@@ -73,6 +115,9 @@ export function consignmentInviteText(d: ConsignmentInviteData): string {
   ].join("\n");
 }
 
+const SIGNED_NEXT = "Next, send us your cards. Insure the package for the full value of the cards: until we receive it, they're at your risk (Section 2.4 of your agreement). We'll confirm when they arrive, inspect them, and post the cards we accept to your account before anything is listed.";
+const SIGNED_REVISION = "This updated agreement replaces your earlier one. It applies to sales made from now on; sales made before you signed keep the terms they were made under (Section 8.5). Your channel answers and insurance choice are the ones you just made.";
+
 export function ConsignmentSigned(d: ConsignmentSignedData) {
   return h(
     BaseLayout,
@@ -84,11 +129,7 @@ export function ConsignmentSigned(d: ConsignmentSignedData) {
       { key: "b1", style: p },
       `Thanks for signing. Your signed agreement ${d.consignmentLabel} (signed ${d.signedAt}) is attached as a PDF for your records. You can also download it any time from your account.`,
     ),
-    h(
-      Text,
-      { key: "b2", style: p },
-      "Next, send us your cards. Insure the package for the full value of the cards: until we receive it, they're at your risk (Section 2.4 of your agreement). We'll confirm when they arrive, inspect them, and post the cards we accept to your account before anything is listed.",
-    ),
+    h(Text, { key: "b2", style: p }, d.revision ? SIGNED_REVISION : SIGNED_NEXT),
     h(Section, { key: "cta", style: { margin: "8px 0 16px" } }, h(Button, { href: d.accountUrl, style: button }, "View my consignment")),
     h(Text, { key: "fp", style: small }, `The PDF's SHA-256 fingerprint is ${d.pdfSha256}. It matches the copy kept in your account.`),
   );
@@ -101,7 +142,7 @@ export function consignmentSignedText(d: ConsignmentSignedData): string {
     `Hi ${firstName(d.consignorName)},`,
     `Thanks for signing. Your signed agreement ${d.consignmentLabel} (signed ${d.signedAt}) is attached as a PDF for your records. You can also download it any time from your account: ${d.accountUrl}`,
     "",
-    "Next, send us your cards. Insure the package for the full value of the cards: until we receive it, they're at your risk (Section 2.4 of your agreement). We'll confirm when they arrive, inspect them, and post the cards we accept to your account before anything is listed.",
+    d.revision ? SIGNED_REVISION : SIGNED_NEXT,
     "",
     `PDF SHA-256: ${d.pdfSha256}`,
     "",
@@ -157,6 +198,77 @@ export function ConsignmentInsuranceChanged(d: ConsignmentInsuranceChangedData) 
 
 export function consignmentInsuranceChangedText(d: ConsignmentInsuranceChangedData): string {
   const { heading, body } = insuranceChangedLines(d);
+  return [
+    heading,
+    "",
+    `Hi ${firstName(d.consignorName)},`,
+    ...body,
+    "",
+    `Review your consignment: ${d.accountUrl}`,
+    "",
+    "Didn't make this change? Reply to this email right away.",
+    "",
+    `Questions? ${d.supportEmail}`,
+  ].join("\n");
+}
+
+export type ConsignmentChannelChangedData = Common & {
+  /** "TCGplayer" */
+  channelLabel: string;
+  on: boolean;
+  /** "December 31, 2026 at 12:40 AM" (Central). */
+  changedAt: string;
+  /** Turning off TCGplayer or eBay: "Monday, January 4". */
+  removeBy: string | null;
+  /** Turning off the website: copies taken off the site. */
+  websiteCopiesRemoved: number;
+  /** Turning one on: the approval they gave. */
+  approval: string | null;
+  /** "Geega Games website and eBay" */
+  channelsOn: string;
+  accountUrl: string;
+};
+
+function channelChangedLines(d: ConsignmentChannelChangedData): { heading: string; body: string[] } {
+  if (d.on) {
+    return {
+      heading: `${d.channelLabel} sales are on`,
+      body: [
+        `You turned on ${d.channelLabel} sales for ${d.consignmentLabel}, as of ${d.changedAt} (Central). We may now list your accepted cards there.`,
+        ...(d.approval ? [`You confirmed: “${d.approval}”`] : []),
+        `Your cards can now sell on: ${d.channelsOn}.`,
+      ],
+    };
+  }
+  return {
+    heading: `${d.channelLabel} sales are off`,
+    body: [
+      `You turned off ${d.channelLabel} sales for ${d.consignmentLabel}, as of ${d.changedAt} (Central).`,
+      d.removeBy
+        ? `We'll take your cards off ${d.channelLabel} by ${d.removeBy} (within 2 Business Days, Section 3.3). A sale made before then still goes through.`
+        : d.websiteCopiesRemoved > 0
+          ? `We've taken ${d.websiteCopiesRemoved === 1 ? "1 copy" : `${d.websiteCopiesRemoved} copies`} of your cards off our website. Sales already made still go through.`
+          : "None of your cards were listed on our website, so nothing had to come down.",
+      `Your cards can still sell on: ${d.channelsOn}. You can turn ${d.channelLabel} back on from your account.`,
+    ],
+  };
+}
+
+export function ConsignmentChannelChanged(d: ConsignmentChannelChangedData) {
+  const { heading, body } = channelChangedLines(d);
+  return h(
+    BaseLayout,
+    { previewText: `${heading} for ${d.consignmentLabel}`, siteUrl: d.siteUrl, logoUrl: d.logoUrl, supportEmail: d.supportEmail },
+    h(Heading, { key: "h1", style: h1 }, heading),
+    h(Text, { key: "g", style: p }, `Hi ${firstName(d.consignorName)},`),
+    ...body.map((line, i) => h(Text, { key: `b${i}`, style: p }, line)),
+    h(Section, { key: "cta", style: { margin: "8px 0 16px" } }, h(Button, { href: d.accountUrl, style: button }, "Review my consignment")),
+    h(Text, { key: "fp", style: small }, "Didn't make this change? Reply to this email right away."),
+  );
+}
+
+export function consignmentChannelChangedText(d: ConsignmentChannelChangedData): string {
+  const { heading, body } = channelChangedLines(d);
   return [
     heading,
     "",
