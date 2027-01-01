@@ -100,11 +100,11 @@ export async function consignmentDetail(admin: Admin, id: string) {
   const { data: c, error } = await admin.from("consignments").select("*").eq("id", uuid(id, "a consignment")).maybeSingle();
   if (error) throw new HttpError(500, "Could not load that consignment.");
   if (!c) throw new HttpError(404, "That consignment isn't there.");
-  const [consignor, agreements, signatures, elections, insuranceHistory, batches, lots, events] = await Promise.all([
+  const [consignor, agreements, signatures, elections, insuranceHistory, batches, lots, events, channelHistory, versions] = await Promise.all([
     admin.from("consignors").select("*").eq("id", c.consignor_id).single(),
     admin
       .from("consignment_agreements")
-      .select("id, version_id, status, rendered_sha256, invited_email, invited_at, invite_expires_at, invited_by, last_emailed_at, signed_at, voided_at, void_reason, voided_by, terms_snapshot")
+      .select("id, version_id, status, rendered_sha256, invited_email, invited_at, invite_expires_at, invited_by, last_emailed_at, signed_at, superseded_at, superseded_by, voided_at, void_reason, voided_by, terms_snapshot")
       .eq("consignment_id", c.id)
       .order("created_at", { ascending: false }),
     admin
@@ -121,6 +121,13 @@ export async function consignmentDetail(admin: Admin, id: string) {
     admin.from("consignment_receiving_batches").select("*").eq("consignment_id", c.id).order("batch_number", { ascending: true }),
     admin.from("consignment_lots").select("*").eq("consignment_id", c.id).order("created_at", { ascending: true }).limit(5000),
     admin.from("consignment_lot_events").select("*").eq("consignment_id", c.id).order("created_at", { ascending: true }).limit(20000),
+    admin
+      .from("consignment_channel_authorizations")
+      .select("id, channel, authorized, source, note, recorded_at, recorded_by")
+      .eq("consignment_id", c.id)
+      .order("recorded_at", { ascending: false })
+      .limit(200),
+    admin.from("consignment_agreement_versions").select("id, version_number, status").neq("status", "draft"),
   ]);
   const selling = await salesForConsignment(admin, c.id);
   if (consignor.error || agreements.error || signatures.error || batches.error || lots.error || events.error) {
@@ -134,6 +141,9 @@ export async function consignmentDetail(admin: Admin, id: string) {
     elections: elections.data ?? null,
     // Optional extra: the page still loads if this can't be read.
     insuranceHistory: insuranceHistory.error ? [] : (insuranceHistory.data ?? []),
+    channelHistory: channelHistory.error ? [] : (channelHistory.data ?? []),
+    // Version numbers for the agreements, and the one offered now (for "send the updated agreement").
+    versions: versions.error ? [] : (versions.data ?? []),
     batches: batches.data ?? [],
     lots: lots.data ?? [],
     lotEvents: events.data ?? [],
@@ -214,7 +224,7 @@ export async function inviteConsignor(admin: Admin, staff: StaffContext, body: R
     action: "consignment.invite",
     resourceType: "consignment",
     resourceId: id,
-    after: { agreementId: result.agreementId, emailed: result.emailed },
+    after: { agreementId: result.agreementId, emailed: result.emailed, revision: result.revision },
   });
   return result;
 }

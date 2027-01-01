@@ -1157,6 +1157,8 @@ export type Database = {
           rendered_sha256: string
           signed_at: string | null
           status: string
+          superseded_at: string | null
+          superseded_by: string | null
           terms_snapshot: Json
           version_id: string
           void_reason: string | null
@@ -1177,6 +1179,8 @@ export type Database = {
           rendered_sha256?: string
           signed_at?: string | null
           status?: string
+          superseded_at?: string | null
+          superseded_by?: string | null
           terms_snapshot: Json
           version_id: string
           void_reason?: string | null
@@ -1197,6 +1201,8 @@ export type Database = {
           rendered_sha256?: string
           signed_at?: string | null
           status?: string
+          superseded_at?: string | null
+          superseded_by?: string | null
           terms_snapshot?: Json
           version_id?: string
           void_reason?: string | null
@@ -6702,6 +6708,17 @@ export type Database = {
           p_consignment_id: string
           p_email: string
           p_prices: Json
+          p_user_id: string
+        }
+        Returns: Json
+      }
+      consignment_set_channel: {
+        Args: {
+          p_approval: string
+          p_authorized: boolean
+          p_channel: string
+          p_consignment_id: string
+          p_email: string
           p_user_id: string
         }
         Returns: Json

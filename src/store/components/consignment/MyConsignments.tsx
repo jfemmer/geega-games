@@ -5,6 +5,7 @@ import { consignmentLabel, describeChannelFees } from "../../lib/consignmentAgre
 import { formatBps } from "../../lib/consignmentMath";
 import { formatCents } from "../../lib/money";
 import {
+  accountSignPath,
   loadMyConsignments,
   setInsuranceElection,
   signedAgreementUrl,
@@ -19,10 +20,13 @@ import {
 import { PayoutEstimator } from "./PayoutEstimator";
 import { InsuranceOptions } from "./ShippingInsuranceChoice";
 import { MinimumPrices } from "./MinimumPrices";
+import { ChannelSettings } from "./ChannelSettings";
 import { insuranceCostExample, type InsuranceCostExample } from "../../lib/consignmentInsurance";
 
 // Account > Consignments: each of the consignor's consignments with its
-// status, the channels and insurance choice in force (with a switch between
+// status, an agreement waiting for their signature (opened right here, or an
+// updated one, which says what changed), the channels in force (each with a
+// switch, Section 3.3), the insurance choice in force (with a switch between
 // Option A and Option B: insurance is recommended, and declining needs its
 // own risk confirmation), the minimum price for each accepted card (set once
 // we've graded it and estimated its value; fees not included), the terms
@@ -378,10 +382,16 @@ function InsuranceSetting({
 }
 
 function ConsignmentCard({ c }: { c: MyConsignment }) {
-  const signed = c.agreements.find((a) => a.status === "signed") ?? null;
+  // The agreement in force (a newer signature replaces an older one).
+  const signed = c.agreements.find((a) => a.status === "signed" && !a.supersededAt) ?? null;
   const pending = c.agreements.find((a) => a.status === "pending") ?? null;
+  const replaced = c.agreements.filter((a) => a.status === "signed" && a.supersededAt);
   const terms = (signed ?? pending)?.terms;
-  const approved = CONSIGNMENT_CHANNELS.filter((ch) => c.elections.channels[ch] === true);
+  const ended = c.status === "terminated" || c.status === "closed";
+  const [loadedAt] = useState(() => Date.now());
+  const pendingExpired = pending !== null && new Date(pending.expiresAt).getTime() <= loadedAt;
+  const [channels, setChannels] = useState(c.elections.channels);
+  const approved = CONSIGNMENT_CHANNELS.filter((ch) => channels[ch] === true);
   const config = useEstimatorConfig();
   const [showEstimator, setShowEstimator] = useState(false);
   const [insurance, setInsurance] = useState<boolean | null>(c.elections.additionalInsurance);
@@ -409,11 +419,33 @@ function ConsignmentCard({ c }: { c: MyConsignment }) {
         <span className={`gg-myconsign__status gg-myconsign__status--${c.status}`}>{STATUS_LABELS[c.status] ?? c.status}</span>
       </header>
 
-      {c.status === "awaiting_signature" && pending && (
+      {pending && pendingExpired && !ended && (
         <p className="gg-alert gg-alert-warn">
-          Your agreement is waiting for you. Open the link in the email we sent (it works until {dateLabel(pending.expiresAt)}). Can't find it?
-          Contact us and we'll resend it.
+          {signed ? "The updated agreement we sent" : "Your agreement invitation"} expired on {dateLabel(pending.expiresAt)}. Contact us and we'll send
+          you a new one.
         </p>
+      )}
+
+      {!signed && pending && !pendingExpired && !ended && (
+        <div className="gg-alert gg-alert-warn gg-myconsign__sign">
+          <p>Your agreement is waiting for you to review and sign. It's open until {dateLabel(pending.expiresAt)}.</p>
+          <Link to={accountSignPath(pending.id)} className="gg-btn gg-btn-sm">
+            Review and sign
+          </Link>
+        </div>
+      )}
+
+      {signed && pending && !pendingExpired && !ended && (
+        <div className="gg-alert gg-alert-warn gg-myconsign__sign">
+          <p>
+            <strong>We've updated the consignment agreement (version {pending.versionNumber}).</strong>{" "}
+            {pending.changeSummary ? `What changed: ${pending.changeSummary} ` : ""}
+            Your current agreement stays in effect until you sign the new one. It's open until {dateLabel(pending.expiresAt)}.
+          </p>
+          <Link to={accountSignPath(pending.id)} className="gg-btn gg-btn-sm">
+            Review and sign the update
+          </Link>
+        </div>
       )}
 
       {c.status === "signed" && (
@@ -436,7 +468,7 @@ function ConsignmentCard({ c }: { c: MyConsignment }) {
           <div>
             <dt>Sales channels</dt>
             <dd>
-              {CONSIGNMENT_CHANNELS.map((ch: ConsignmentChannel) => `${CHANNEL_LABELS[ch]}: ${c.elections.channels[ch] ? "Yes" : "No"}`).join(" · ")}
+              {CONSIGNMENT_CHANNELS.map((ch: ConsignmentChannel) => `${CHANNEL_LABELS[ch]}: ${channels[ch] ? "Yes" : "No"}`).join(" · ")}
             </dd>
           </div>
           <div>
@@ -480,6 +512,10 @@ function ConsignmentCard({ c }: { c: MyConsignment }) {
         </details>
       )}
 
+      {signed && terms && !ended && (
+        <ChannelSettings consignmentId={c.id} channels={channels} terms={terms} onChanged={setChannels} />
+      )}
+
       {signed && terms && c.status !== "closed" && (
         <InsuranceSetting
           consignmentId={c.id}
@@ -498,7 +534,24 @@ function ConsignmentCard({ c }: { c: MyConsignment }) {
         </div>
       ) : null}
 
-      {signed && c.status !== "terminated" && c.status !== "closed" && (
+      {replaced.length > 0 && (
+        <details className="gg-myconsign__terms">
+          <summary>Earlier signed agreements ({replaced.length})</summary>
+          <ul className="gg-myconsign__earlier">
+            {replaced.map((a) => (
+              <li key={a.id}>
+                <span>
+                  Version {a.versionNumber}, signed {dateLabel(a.signedAt!)}, replaced {dateLabel(a.supersededAt!)}. Its terms still apply to sales made
+                  before it was replaced.
+                </span>
+                <PdfLink agreement={a} />
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {signed && !ended && (
         <MinimumPrices
           consignmentId={c.id}
           cards={cards}

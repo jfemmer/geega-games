@@ -98,7 +98,9 @@ export function ConsignmentListPanel({ onOpen, onNew, reloadKey }: { onOpen: (id
                 <span className="gg-cn-row__side">
                   <Badge tone={TONES[r.status]}>{CONSIGNMENT_STATUS_LABELS[r.status]}</Badge>
                   {r.agreement?.status === "pending" && (
-                    <span className="gg-cs-note">Link expires {new Date(r.agreement.expiresAt).toLocaleDateString()}</span>
+                    <span className="gg-cs-note">
+                      {r.signedAt ? "Updated agreement sent · link expires" : "Link expires"} {new Date(r.agreement.expiresAt).toLocaleDateString()}
+                    </span>
                   )}
                 </span>
               </button>

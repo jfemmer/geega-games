@@ -51,7 +51,7 @@ If any of these is untrue, we may remove the affected card from sale and return 
 
 {{fee_table}}
 
-**3.3 Channel answers.** Your Yes or No answer for each channel is recorded with your signature. You may withdraw approval for a channel at any time by notice in your account or by email. We will remove listings from that channel within 2 Business Days. A sale already made before removal stands. Adding a channel you previously declined requires your new written approval.
+**3.3 Changing your channels.** Your Yes or No answer for each channel is recorded with your signature. You may turn off any channel at any time in your account or by email, as long as at least one channel stays on; to stop selling altogether, end this Agreement or withdraw your cards under Section 7.3. When you turn off a channel, we take your cards off the website right away and off any other channel within 2 Business Days. A sale made before removal stands. You may turn on a channel you declined or turned off by approving it, with its fees, in your account; that approval is your new written approval and is recorded like your signature. We email you a record of every change.
 
 **3.4 Fee changes.** Marketplaces change their fees. When a channel's fees change, we will apply the channel's actual fee on each sale, and we will update the disclosed estimate in your account. If a change increases that channel's fees by more than 1 percentage point or $0.25 per order, we will notify you at least 14 days before listing more of your cards there, and you may withdraw that channel under Section 3.3.
 
@@ -149,13 +149,13 @@ If the card is damaged but returned to us, we will give you the choice to relist
 
 **7.2 Month-to-month after the initial term.** When the initial term ends, this Agreement continues month to month on the same terms until either of us ends it.
 
-**7.3 Ending the Agreement.** You may end this Agreement, or withdraw specific cards, at any time by request in your account or by email. During the initial term, we may end it on 14 days' notice. After the initial term, either of us may end it on 14 days' notice. We may end it immediately if you breach Section 2.3. Ending the Agreement does not cancel sales already made, which are settled under Sections 4 and 6.
+**7.3 Ending the Agreement.** You may end this Agreement, or withdraw specific cards, at any time by request in your account or by email. During the initial term, we may end it on 14 days' notice. After the initial term, either of us may end it on 14 days' notice. We may end it immediately if you breach Section 2.3. Ending the Agreement does not cancel sales already made, which are settled under Sections 4 and 6. **There is no fee for ending this Agreement or withdrawing cards early, at any time.** A card that has already sold can't be withdrawn: that sale goes through and is settled under Section 6, including our Commission.
 
 **7.4 Return of unsold cards.** When you ask for cards back, or the Agreement ends:
 
 1. we remove the cards from every Sales Channel within 2 Business Days;
 2. any card already sold, or committed to a sale awaiting shipment, delivery or the end of its inspection period, stays committed to that sale and is settled under Section 6; it is not returned;
-3. we send you the return shipping cost, including insurance for the cards' value unless you decline it, and you pay it before we ship, unless the return is because we ended the Agreement without cause, in which case we pay it;
+3. you pay the return shipping, including insurance for the cards' value unless you decline it: we send you the cost, and you pay it before we ship. If we ended the Agreement without cause, we pay it instead;
 4. we ship the cards by a tracked service, insured for their value unless you tell us in writing not to insure them. Returned cards travel at your risk under Section 5.1: if you decline return insurance, any loss or damage in transit is entirely yours, except as stated in Section 5.6. We strongly recommend insuring returns; and
 5. we confirm the shipment and tracking by email.
 
@@ -173,7 +173,7 @@ Declined cards from Section 2.5 are returned the same way.
 
 **8.4 Records and statements.** We keep records of every Consigned Card's receipt, grade, listing, sale, expenses, Commission, payment, shipment and return for at least 7 years. You can see your records and download statements and this signed Agreement in your Geega Games account at any time while it is open, and you may request copies by email for the full retention period.
 
-**8.5 Changes to this Agreement.** Your signed Agreement does not change without your consent. If we want to change a term, such as the Commission rates, the inspection period, the term, or how expenses are deducted, we will send you the new version and a summary of what changed. The new version applies only after you sign it, and only to sales made after you sign it. If you do not sign it, your current Agreement continues to apply until either of us ends it under Section 7.3. Marketplace fee changes are handled under Section 3.4 and are not changes to this Agreement.
+**8.5 Changes to this Agreement.** Your signed Agreement does not change without your consent. If we want to change a term, such as the Commission rates, the inspection period, the term, or how expenses are deducted, we will send you the new version and a summary of what changed, by email and in your account. The new version applies only after you sign it, and only to sales made after you sign it. When you sign it, you answer each channel and choose on insurance again, and those answers replace your earlier ones. If you do not sign it, your current Agreement continues to apply until either of us ends it under Section 7.3. Marketplace fee changes are handled under Section 3.4 and are not changes to this Agreement.
 
 **8.6 Notices.** We send notices to the email address in your account. You send notices through your account or to {{support_email}}. Notices take effect when sent, unless returned as undeliverable.
 

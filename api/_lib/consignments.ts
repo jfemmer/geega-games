@@ -15,6 +15,7 @@ import {
   consignmentInviteText,
   consignmentSignedText,
   type ConsignmentInsuranceChangedData,
+  type ConsignmentInviteData,
 } from "./emails/ConsignmentEmails.js";
 import { DECLINE_INSURANCE_ACK, consignmentLabel, renderAgreement, type AgreementTerms } from "../../src/store/lib/consignmentAgreement.js";
 import { formatCents } from "../../src/store/lib/money.js";
@@ -126,12 +127,38 @@ export interface InvitationResult {
   emailed: boolean;
   /** The link, for staff to copy when the email didn't go out. */
   signUrl: string;
+  /** An updated agreement for a consignor who already signed. */
+  revision: boolean;
+}
+
+/** JSON with object keys sorted, so two term snapshots compare by content. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.keys(value as Record<string, unknown>)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonical((value as Record<string, unknown>)[k])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+/** Whether two term snapshots are the same rates and terms (when they were captured aside). */
+export function sameTerms(a: unknown, b: unknown): boolean {
+  const strip = (t: unknown) => {
+    const { capturedAt: _ignored, ...rest } = (t ?? {}) as Record<string, unknown>;
+    return rest;
+  };
+  return canonical(strip(a)) === canonical(strip(b));
 }
 
 /**
  * Send the published agreement to a consignment's consignor: render it with
  * today's rates, freeze it (consignment_create_invitation voids any earlier
- * open invitation) and email the link.
+ * open invitation) and email the link. A consignor who already signed gets
+ * it as an updated agreement (Section 8.5): only when the version or the
+ * rates differ from what they signed, and their agreement stays in force
+ * until they sign the new one.
  */
 export async function sendInvitation(admin: Admin, consignmentId: string, actor: string | null): Promise<InvitationResult> {
   const { data: c, error: cErr } = await admin
@@ -145,13 +172,29 @@ export async function sendInvitation(admin: Admin, consignmentId: string, actor:
   if (pErr || !p) throw new HttpError(500, "Could not load the consignor.");
   const { data: v, error: vErr } = await admin
     .from("consignment_agreement_versions")
-    .select("id, version_number, body_md")
+    .select("id, version_number, body_md, change_summary")
     .eq("status", "published")
     .maybeSingle();
   if (vErr) throw new HttpError(500, "Could not load the agreement.");
   if (!v) throw new HttpError(409, "Publish the consignment agreement (Admin > Consignments > Agreement) before sending it.");
 
   const terms = await currentAgreementTerms(admin);
+  const { data: inForce, error: fErr } = await admin
+    .from("consignment_agreements")
+    .select("id, version_id, terms_snapshot")
+    .eq("consignment_id", c.id)
+    .eq("status", "signed")
+    .is("superseded_at", null)
+    .maybeSingle();
+  if (fErr) throw new HttpError(500, "Could not load the signed agreement.");
+  let revision: ConsignmentInviteData["revision"];
+  if (inForce) {
+    if (inForce.version_id === v.id && sameTerms(inForce.terms_snapshot, terms)) {
+      throw new HttpError(409, "Nothing has changed since they signed: it's the same agreement version with the same rates, so there's nothing new to sign.");
+    }
+    const { data: signedVersion } = await admin.from("consignment_agreement_versions").select("version_number").eq("id", inForce.version_id).maybeSingle();
+    revision = { changeSummary: v.change_summary ?? null, signedVersion: signedVersion?.version_number ?? null, newVersion: v.version_number };
+  }
   let rendered: string;
   try {
     rendered = renderAgreement(v.body_md, {
@@ -187,20 +230,23 @@ export async function sendInvitation(admin: Admin, consignmentId: string, actor:
     consignmentLabel: consignmentLabel(c.consignment_number),
     signUrl: url,
     expiresOn: expires.toLocaleDateString("en-US", { timeZone: "America/Chicago", month: "long", day: "numeric", year: "numeric" }),
+    revision,
   };
   const sent = await sendTrackedEmail({
-    emailType: "consignment_invite",
+    emailType: revision ? "consignment_invite_revision" : "consignment_invite",
     idempotencyKey: `consignment-invite-${agreementId as string}`,
     to: p.email,
     from: ServerEnv.fromOrders(),
     replyTo: ServerEnv.replyTo(),
-    subject: `Your consignment agreement ${data.consignmentLabel} is ready to sign — Geega Games`,
+    subject: revision
+      ? `An updated consignment agreement for ${data.consignmentLabel} is ready to sign — Geega Games`
+      : `Your consignment agreement ${data.consignmentLabel} is ready to sign — Geega Games`,
     react: React.createElement(ConsignmentInvite, data),
     text: consignmentInviteText(data),
   });
   const emailed = sent.status === "sent" || sent.status === "deduped";
   if (emailed) await admin.from("consignment_agreements").update({ last_emailed_at: new Date().toISOString() }).eq("id", agreementId as string);
-  return { agreementId: agreementId as string, emailed, signUrl: url };
+  return { agreementId: agreementId as string, emailed, signUrl: url, revision: Boolean(revision) };
 }
 
 // ---------------------------------------------------------------- the signed copy
@@ -264,6 +310,11 @@ export async function finalizeSignedCopy(admin: Admin, signatureId: string, opts
 
   if (s.emailed_at && !opts.resendEmail) return { pdfSha256: pdfSha256!, emailed: true };
   const label = consignmentLabel(c.consignment_number);
+  // Signing this agreement replaced an earlier one: an updated agreement.
+  const { count: replaced } = await admin
+    .from("consignment_agreements")
+    .select("id", { count: "exact", head: true })
+    .eq("superseded_by", s.agreement_id);
   const data = {
     siteUrl: siteUrl(),
     logoUrl: logoUrl(),
@@ -273,6 +324,7 @@ export async function finalizeSignedCopy(admin: Admin, signatureId: string, opts
     signedAt: new Date(s.signed_at).toLocaleString("en-US", { timeZone: "America/Chicago", dateStyle: "long", timeStyle: "short" }),
     accountUrl: `${siteUrl()}/account/consignments`,
     pdfSha256: pdfSha256!,
+    revision: (replaced ?? 0) > 0,
   };
   const sent = await sendTrackedEmail({
     emailType: "consignment_signed",
@@ -305,7 +357,13 @@ export async function sendInsuranceChangeEmail(
   if (!c) return false;
   const [{ data: p }, { data: a }] = await Promise.all([
     admin.from("consignors").select("legal_name").eq("id", c.consignor_id).single(),
-    admin.from("consignment_agreements").select("terms_snapshot").eq("consignment_id", change.consignmentId).eq("status", "signed").maybeSingle(),
+    admin
+      .from("consignment_agreements")
+      .select("terms_snapshot")
+      .eq("consignment_id", change.consignmentId)
+      .eq("status", "signed")
+      .is("superseded_at", null)
+      .maybeSingle(),
   ]);
   const insurance = (a?.terms_snapshot as { insurance?: { service?: string; includedCoverageCents?: number } } | null)?.insurance;
   const label = consignmentLabel(c.consignment_number);
